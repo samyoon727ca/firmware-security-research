@@ -44,18 +44,33 @@ if python3 .claude/skills/finding-to-vendor-report/scripts/cvss.py --selftest >/
 # a [SKIP] line); the offline logic checks still decide the result.
 if mav_out="$(python3 tools/mavlink-sectest/mavlink_sectest.py --selftest 2>&1)"; then
   ok "mavlink_sectest.py --selftest"
-  if printf '%s\n' "$mav_out" | grep -q '\[SKIP\] pymavlink roundtrip'; then
-    echo "  [skip] mavlink_sectest.py pymavlink roundtrip: pymavlink not installed and \$CI unset"
+  if printf '%s\n' "$mav_out" | grep -q '\[SKIP\]'; then
+    printf '%s\n' "$mav_out" | sed -n 's/^ *\[SKIP\] /  [skip] mavlink_sectest.py: /p'
   fi
 else
   bad "mavlink_sectest.py --selftest"
 fi
-# With pymavlink made unimportable, the selftest must fail under CI=true and pass without CI.
-mav_noimport='import runpy,sys; sys.modules["pymavlink"]=None; sys.argv=["mavlink_sectest.py","--selftest"]; runpy.run_path("tools/mavlink-sectest/mavlink_sectest.py",run_name="__main__")'
+# With pymavlink not on sys.path, the selftest must fail under CI=true and pass without CI.
+mav_noimport='import os,runpy,sys; sys.path=[p for p in sys.path if not os.path.exists(os.path.join(p or ".","pymavlink"))]; sys.argv=["mavlink_sectest.py","--selftest"]; runpy.run_path("tools/mavlink-sectest/mavlink_sectest.py",run_name="__main__")'
 if ! CI=true python3 -c "$mav_noimport" >/dev/null 2>&1 && (unset CI; python3 -c "$mav_noimport" >/dev/null 2>&1); then
   ok "mavlink selftest: missing pymavlink fails under CI, skips outside"
 else
   bad "mavlink selftest: missing pymavlink fails under CI, skips outside"
+fi
+# An installed but broken pymavlink (missing dependency, missing submodule, or an
+# ImportError raised inside it) must fail even outside CI, not skip as "not installed".
+T="$(mktemp -d)"; mkdir -p "$T/pymavlink"; mav_broken=0
+for body in 'import _pymavlink_missing_dep' '' 'raise ImportError("simulated broken pymavlink")'; do
+  printf '%s\n' "$body" > "$T/pymavlink/__init__.py"
+  if (unset CI; PYTHONPATH="$T" python3 -B tools/mavlink-sectest/mavlink_sectest.py --selftest >/dev/null 2>&1); then
+    mav_broken=1
+  fi
+done
+rm -rf "$T"
+if [ "$mav_broken" -eq 0 ]; then
+  ok "mavlink selftest: broken pymavlink install fails outside CI"
+else
+  bad "mavlink selftest: broken pymavlink install fails outside CI"
 fi
 if sh tools/embargo-guard.sh selftest >/dev/null 2>&1; then ok "embargo-guard.sh selftest"; else bad "embargo-guard.sh selftest"; fi
 if ufit_out="$(bash fuzz/uboot-fit/selftest.sh 2>&1)"; then
