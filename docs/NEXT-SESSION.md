@@ -89,7 +89,10 @@ oracle checks that the kernel bootm's `fit_image_load()` returns is the signed o
 seed quiet and the oracle's test hook firing). See
 [`../fuzz/uboot-fit/README.md`](../fuzz/uboot-fit/README.md). Two n-day regressions show the
 oracle firing on real bypasses: CVE-2021-27138 on v2021.01, and CVE-2026-46728 at its fix's parent
-(quiet at the fix and on 2026.07). Next: check P2 against CVE-2026-46728.
+(quiet at the fix and on 2026.07). P2's pinned U-Boot is that same 2026.07 with no patches, so P2
+is not affected
+([`../fuzz/uboot-fit/regressions/CVE-2026-46728-p2-status.md`](../fuzz/uboot-fit/regressions/CVE-2026-46728-p2-status.md));
+recording that in P2's own repo is a P2 follow-up.
 
 Guardrails unchanged: WSL for the gate (keep it green), a new branch — never `main`, coordinated
 disclosure / no committed blobs, and

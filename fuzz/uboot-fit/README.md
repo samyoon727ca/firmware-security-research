@@ -200,6 +200,8 @@ the pin, then asserts with `confirm.sh` that the signed seed verifies on all thr
 fires on the input at `fix^` (the `UBOOT_FIT_ORACLE` marker), and that `fit_config_verify()`
 rejects it at the fix and on 2026.07. The CI job `cve-2026-46728` runs it. The input is made at
 run time into `build/regress-cve-2026-46728/` and is not committed.
+P2's boot loader builds this same 2026.07 pin with no U-Boot patches, so it is not affected:
+[`regressions/CVE-2026-46728-p2-status.md`](regressions/CVE-2026-46728-p2-status.md).
 
 ```bash
 fuzz/uboot-fit/regress/check_cve_2026_46728.sh              # builds the pin, fix^ and fix into build/
