@@ -299,10 +299,16 @@ def selftest():
 
     # real pymavlink encode/decode roundtrip. Outside CI ($CI unset) a missing
     # pymavlink skips only this check; in CI it is required and still fails.
+    # Only the top-level package being absent counts as "not installed"; any
+    # other ImportError (a missing submodule or dependency) is a broken install.
     try:
         from pymavlink.dialects.v20 import common as mav
     except ImportError as e:
-        if os.environ.get("CI"):
+        missing = isinstance(e, ModuleNotFoundError) and e.name == "pymavlink"
+        if not missing:
+            ok = False
+            print(f"  [FAIL] pymavlink roundtrip: pymavlink installed but import failed: {e!r}")
+        elif os.environ.get("CI"):
             ok = False
             print(f"  [FAIL] pymavlink roundtrip: pymavlink not importable in CI: {e}")
         else:
