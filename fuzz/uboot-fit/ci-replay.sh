@@ -20,11 +20,14 @@
 # control-dev.dtb is the control devicetree holding the dev key, and
 # p2-signed.kernel.sha256 the digest of the kernel it signed: both are copied
 # into the run directory, where the target reads them, and are not seeds; nor
-# is any other *.sha256 or *.md. Every seed must be a FIT that
-# fit_check_format() accepts: after the fuzz target itself, the seeds are
-# replayed through fuzz_fit_check_format_accept, which aborts on a rejected
-# input, so a seed that only reaches the first error branch fails. The signed
-# seeds then go through fuzz_fit_config_verify_check, which aborts unless each
+# is any other *.sha256 or *.md. The digest must match the kernel that the
+# tree's dumpimage extracts from p2-signed.fit. Before they are copied into the
+# real build's run directory, the target is started there without them and must
+# abort naming each one. Every seed must be a FIT that fit_check_format()
+# accepts: after the fuzz target itself, the seeds are replayed through
+# fuzz_fit_check_format_accept, which aborts on a rejected input, so a seed
+# that only reaches the first error branch fails. The signed seeds then go
+# through fuzz_fit_config_verify_check, which aborts unless each
 # one verifies against control-dev.dtb and the same FIT with a kernel byte
 # flipped does not, and unless the verified-equals-booted oracle loads the
 # signed kernel through bootm's lookup and stays quiet. Last,
@@ -115,12 +118,23 @@ echo "real-crypto build: no crypto-stub symbol or banner; stub build: both"
 # --- Seeds ----------------------------------------------------------------------
 R=$OUT/replay
 S=$OUT/signed
-rm -rf "$R" "$S" && mkdir -p "$R" "$S"
+K=$OUT/signed-kernel
+rm -rf "$R" "$S" "$K" && mkdir -p "$R" "$S" "$K"
 [[ -f $HERE/replay/control-dev.dtb ]] || die "no replay/control-dev.dtb (run make_seed.sh)"
-cp "$HERE/replay/control-dev.dtb" "$B/control-dev.dtb"
 [[ -f $HERE/replay/p2-signed.kernel.sha256 ]] || die "no replay/p2-signed.kernel.sha256 (run make_seed.sh)"
-cp "$HERE/replay/p2-signed.kernel.sha256" "$B/p2-signed.kernel.sha256"
+[[ -f $HERE/replay/p2-signed.fit ]] || die "no replay/p2-signed.fit (run make_seed.sh)"
 cp "$HERE"/replay/{control-dev.dtb,p2-signed.kernel.sha256} "$OUT/stub-sandbox/"
+# The oracle's expected digest must be the kernel payload inside the signed
+# seed: a regenerated seed without its digest (or the reverse) would otherwise
+# read as an oracle hit. Image 0 is the kernel in seeds/cc.its; dumpimage says
+# which image it extracted, and writes its data as stored (still gzip).
+"$B/tools/dumpimage" -T flat_dt -p 0 -o "$K/kernel" "$HERE/replay/p2-signed.fit" > "$K/dumpimage.txt" \
+  || die "dumpimage could not extract image 0 from replay/p2-signed.fit"
+grep -qE '^ *Image 0 \(kernel\)$' "$K/dumpimage.txt" \
+  || die "image 0 of replay/p2-signed.fit is not the kernel"
+[[ $(sha256_of "$K/kernel") == "$(< "$HERE/replay/p2-signed.kernel.sha256")" ]] \
+  || die "replay/p2-signed.kernel.sha256 does not match the kernel in replay/p2-signed.fit (run make_seed.sh and commit all four replay/ files)"
+echo "replay/p2-signed.kernel.sha256 matches the kernel payload in replay/p2-signed.fit"
 epoch=$(sed -n 's/^source_date_epoch //p' "$B/toolchain.txt")
 shopt -s nullglob
 for f in "$HERE"/replay/*; do
@@ -190,6 +204,23 @@ replay() { # fuzz test, seed dir, seed count: run every seed through it once; no
   [[ -n $runs ]] || die "$name: libFuzzer did not report its run count"
   (( runs <= n + 1 )) || die "$name: libFuzzer ran $runs inputs for $n seed(s): it mutated"
 }
+# Started from a directory without its run files (as a campaign started from
+# anywhere but the run directory is), the target must abort and name the file it
+# wants and where it comes from: the digest at the empty input, the control DTB
+# at the first format-valid seed. Each file is copied in once its check is done.
+missing() { # file the target must name
+  local log=$OUT/results/missing-$1.log rc=0
+  ( cd "$B" && UBOOT_SB_FUZZ_TEST=fuzz_fit_check_format \
+      ASAN_OPTIONS=${ASAN_OPTIONS:-abort_on_error=1:detect_leaks=0} \
+      ./u-boot -runs=0 -detect_leaks=0 -artifact_prefix="$OUT/results/missing-" "$R" ) > "$log" 2>&1 || rc=$?
+  (( rc != 0 )) && grep -qF "fit_fuzz: no valid $1 in the working directory; copy fuzz/uboot-fit/replay/$1 there" "$log" \
+    || die "fuzz_fit_check_format without $1: exit $rc, but no abort naming it; full log kept locally in results/"
+  cp "$HERE/replay/$1" "$B/$1"
+}
+rm -f "$B/p2-signed.kernel.sha256" "$B/control-dev.dtb"
+missing p2-signed.kernel.sha256
+missing control-dev.dtb
+echo "fuzz_fit_check_format without its run files: aborts naming each one and its replay/ source"
 replay fuzz_fit_check_format "$R" ${#seeds[@]}          # the fuzz target: no crash on any seed
 replay fuzz_fit_check_format_accept "$R" ${#seeds[@]}   # the seeds pass fit_check_format() in this build
 echo "replayed ${#seeds[@]} seed(s) through fuzz_fit_check_format: no crash, all accepted"

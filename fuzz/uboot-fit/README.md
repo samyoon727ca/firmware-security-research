@@ -90,9 +90,9 @@ The crypto-stub build replays the seeds too (no crash, all accepted), must accep
 To run one input by hand: the sandbox finds `test.dtb`, and the target `control-dev.dtb` and
 `p2-signed.kernel.sha256`, relative to the working directory, so run from the build directory
 and pass absolute paths (`ci-replay.sh` copies both files there, and `build/replay/` holds the
-compiled seeds once it has run). The target aborts if either file is missing: the sandbox's own
-control DTB has no key, and `fit_config_verify()` accepts any FIT against it; without the digest
-the oracle has nothing to compare.
+compiled seeds once it has run). The target aborts if either file is missing, and names it and
+its `replay/` source: the sandbox's own control DTB has no key, and `fit_config_verify()` accepts
+any FIT against it; without the digest the oracle has nothing to compare.
 
 ```bash
 cd fuzz/uboot-fit/build/sandbox
