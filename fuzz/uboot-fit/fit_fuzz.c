@@ -96,6 +96,18 @@ static bool fit_fuzz_load(const uint8_t *data, size_t size)
 	return true;
 }
 
+/*
+ * Abort because @name, one of the run files, is missing from the working
+ * directory or not valid, and say where it comes from: a campaign started
+ * from any directory but the run directory stops here.
+ */
+static void __attribute__((noreturn)) fit_fuzz_no_file(const char *name)
+{
+	printf("fit_fuzz: no valid %s in the working directory; copy fuzz/uboot-fit/replay/%s there (ci-replay.sh does, into build/sandbox/)\n",
+	       name, name);
+	os_abort();
+}
+
 /* The control DTB, read once; aborts if it holds no key to check against. */
 static const void *fit_fuzz_control_fdt(void)
 {
@@ -105,11 +117,8 @@ static const void *fit_fuzz_control_fdt(void)
 	if (blob)
 		return blob;
 	if (os_read_file(FIT_FUZZ_CONTROL_DTB, &blob, &size) ||
-	    fdt_check_full(blob, size)) {
-		printf("fit_fuzz: no valid %s in the working directory\n",
-		       FIT_FUZZ_CONTROL_DTB);
-		os_abort();
-	}
+	    fdt_check_full(blob, size))
+		fit_fuzz_no_file(FIT_FUZZ_CONTROL_DTB);
 	keys = fdt_subnode_offset(blob, 0, FIT_SIG_NODENAME);
 	if (keys < 0 || fdt_first_subnode(blob, keys) < 0) {
 		printf("fit_fuzz: %s has no /%s key\n", FIT_FUZZ_CONTROL_DTB,
@@ -152,11 +161,8 @@ static const u8 *fit_fuzz_signed_digest(void)
 	if (os_read_file(FIT_FUZZ_KERNEL_SHA256, (void **)&hex, &size) ||
 	    size < 2 * SHA256_SUM_LEN || size > 2 * SHA256_SUM_LEN + 1 ||
 	    (size > 2 * SHA256_SUM_LEN && hex[2 * SHA256_SUM_LEN] != '\n') ||
-	    hex2bin(digest, hex, SHA256_SUM_LEN)) {
-		printf("fit_fuzz: no valid %s in the working directory\n",
-		       FIT_FUZZ_KERNEL_SHA256);
-		os_abort();
-	}
+	    hex2bin(digest, hex, SHA256_SUM_LEN))
+		fit_fuzz_no_file(FIT_FUZZ_KERNEL_SHA256);
 	os_free(hex);
 	loaded = true;
 
