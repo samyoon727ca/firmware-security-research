@@ -110,15 +110,47 @@ custodian guidance) with your patch applied:
      ```
 
    - **Full verification + oracle check** (with `fit_config_verify()` and `fit_fuzz_oracle()`):
-     aborts on startup unless the working directory (`build-fuzz/`) also holds the two matching
-     runtime fixture files under the generic names chosen by your upstream patch (unless wired into
-     U-Boot's `test/py` vboot fixture generator):
-     1. a test control DTB containing a `/signature` public key with `required = "conf"`;
-     2. the 64-hex-character SHA-256 digest file of the single test kernel payload signed by that
-        key.
+     the two runtime fixtures are loaded at different points in `fuzz_fit_check_format()`
+     (`fit_fuzz.c:229-240`), unless wired into U-Boot's `test/py` vboot fixture generator:
+     1. **Expected kernel SHA-256 digest** (64-hex-character file of the single test kernel payload
+        signed by the test key): read immediately on the first call (`fit_fuzz_signed_digest()`,
+        triggered by libFuzzer's initial empty input), so a missing or malformed digest file aborts
+        on startup.
+     2. **Test control DTB** (containing a `/signature` public key with `required = "conf"`): read
+        lazily inside `fit_fuzz_config_verify()` (`fit_fuzz_control_fdt()`), **only after** an
+        input passes both the size bounds (`fit_fuzz_load()`) and `fit_check_format()`. A corpus
+        containing only malformed or out-of-range inputs therefore never loads the control DTB and
+        can finish with exit 0 even when the DTB is missing.
 
-     Stage both matching fixture files in `build-fuzz/` (alongside generic signed/unsigned FIT seeds
-     in `/path/to/generic-seeds`) before running the same `-runs=0` smoke command above.
+     Because a quiet `-runs=0` exit 0 alone does not prove any seed reached verification or the
+     oracle, stage both matching fixture files in `build-fuzz/` under the generic names chosen by
+     your upstream patch, include at least one **known-good generic signed FIT** in
+     `/path/to/generic-seeds` (pre-checked with
+     `build-fuzz/tools/fit_check_sign -f /path/to/generic-seeds/<signed>.fit -k build-fuzz/<control.dtb>`),
+     run the smoke replay from `build-fuzz/`, and inspect the output for positive evidence:
+
+     ```bash
+     cd build-fuzz
+     UBOOT_SB_FUZZ_TEST=fuzz_fit_check_format \
+       ASAN_OPTIONS=abort_on_error=1:detect_leaks=0 \
+       ./u-boot -runs=0 -detect_leaks=0 /path/to/generic-seeds
+     ```
+
+     Require the replay output to show all of:
+     - libFuzzer loaded every seed (`INFO: seed corpus: files: <N>`) and completed
+       (`Done <runs> runs`);
+     - `fit_config_verify()` verified the signed seed against the staged key
+       (`<algo>:<key>+ OK`, not `error!` or `unavailable`);
+     - `fit_fuzz_oracle()`'s `fit_image_load()` loaded the expected kernel subimage
+       (`Trying '<kernel>' kernel subimage` and hash `OK`), with no
+       `fit_fuzz: oracle: verified, but bootm would not load the kernel` line and no
+       `UBOOT_FIT_ORACLE: verified!=booted` abort.
+
+     To confirm the oracle check is live on that same signed seed, temporarily change one hex digit
+     (to another `0-9a-f` character) in the staged digest file and verify the same `-runs=0`
+     command (with `-artifact_prefix="$(mktemp -d)/"` so any test crash artefact stays out of the
+     tree) aborts with `UBOOT_FIT_ORACLE: verified!=booted`, then restore the real digest and
+     confirm exit 0 again.
 
 2. **Build default `sandbox` (without `CONFIG_FUZZ`):** confirm `make O=build-sandbox sandbox_defconfig && make O=build-sandbox -j"$(nproc)"`
    still builds cleanly with no warnings, and test with `# CONFIG_FIT_SIGNATURE is not set` if
@@ -129,18 +161,21 @@ custodian guidance) with your patch applied:
    `doc/develop/sending_patches.rst`. Use U-Boot's subject prefix convention, e.g.
    `test: fuzz: add FIT format and verification oracle target`.
 
-4. **Generate patches and run `scripts/checkpatch.pl`:** write the patch files into a clean
-   `patches/` directory so the same directory feeds both `checkpatch.pl` here and
-   `get_maintainer.pl` (and optionally `git send-email`) below:
+4. **Generate patches and run `scripts/checkpatch.pl`:** create a fresh temporary directory with
+   `mktemp -d` for each generated series — never delete an existing `patches/` directory and never
+   overwrite a previously populated directory where stale `.patch` files can remain alongside a
+   regenerated series:
 
    ```bash
-   rm -rf patches
-   git format-patch -o patches/ -1    # or HEAD~2..HEAD for a two-patch series
-   ./scripts/checkpatch.pl --strict --u-boot patches/*.patch
+   PATCH_DIR=$(mktemp -d)
+   git format-patch -o "$PATCH_DIR" -1    # or HEAD~2..HEAD for a two-patch series
+   ls -1 "$PATCH_DIR"/*.patch
+   ./scripts/checkpatch.pl --strict --u-boot "$PATCH_DIR"/*.patch
    ```
 
    Fix all errors and warnings (SPDX header, tab indentation, line length, comment formatting, no
-   trailing whitespace).
+   trailing whitespace). Whenever you amend a commit or change the series length, create a new
+   `PATCH_DIR=$(mktemp -d)` instead of reusing the previous directory.
 
 ## 4. Mailing list and `patman` workflow
 
@@ -148,10 +183,10 @@ U-Boot reviews patches on the mailing list **`u-boot@lists.u-boot-project.org`**
 patches sent via `patman` or `git send-email`; no HTML mail and no GitHub pull requests; see
 `doc/develop/sending_patches.rst`).
 
-1. **Identify custodians and CCs** using the `patches/` directory generated in Section 3:
+1. **Identify custodians and CCs** using the fresh `"$PATCH_DIR"` generated in Section 3:
 
    ```bash
-   ./scripts/get_maintainer.pl patches/*.patch
+   ./scripts/get_maintainer.pl "$PATCH_DIR"/*.patch
    ```
 
    Expect the general list (`u-boot@lists.u-boot-project.org`) plus the FIT / `test/fuzz`
@@ -159,13 +194,15 @@ patches sent via `patman` or `git send-email`; no HTML mail and no GitHub pull r
 
 2. **Install standalone `patman` (prerequisite):** current upstream U-Boot documents `patman` as
    the external **`patch-manager`** Python package rather than an in-tree script. Install it into a
-   virtual environment so `patman` is on `PATH`, and check `patman send --help` for the installed
-   version's flags:
+   virtual environment so `patman` is on `PATH`, check the installed version with
+   `python -m pip show patch-manager`, and verify the executable and its send options with
+   `patman send --help`:
 
    ```bash
    python3 -m venv .venv-patman && . .venv-patman/bin/activate
-   pip install patch-manager
-   patman --version
+   python -m pip install patch-manager
+   python -m pip show patch-manager
+   patman send --help
    ```
 
 3. **Prepare commits with `patman` tags** (see `doc/develop/sending_patches.rst` and the
@@ -190,9 +227,25 @@ patches sent via `patman` or `git send-email`; no HTML mail and no GitHub pull r
    patman send -c 1
    ```
 
-   (Without `patman`: reuse `patches/` — regenerating with `git format-patch --cover-letter -o patches/ HEAD~2..HEAD`
-   for a multi-patch series and re-running `./scripts/checkpatch.pl --strict --u-boot patches/*.patch` —
-   then send via `git send-email --to=u-boot@lists.u-boot-project.org --cc=... patches/`.)
+   Without `patman`, create a fresh temporary directory with `mktemp -d` for each series you plan to
+   send (never reuse an older patch directory), check the numbered commit patches, review the exact
+   file list, dry-run `git send-email`, and send only the exact files generated for that series:
+
+   ```bash
+   SEND_DIR=$(mktemp -d)
+   # Single patch:
+   git format-patch -o "$SEND_DIR" -1
+   # Or two-patch series with cover letter (edit "$SEND_DIR/0000-cover-letter.patch" before sending):
+   # git format-patch --cover-letter -o "$SEND_DIR" HEAD~2..HEAD
+   ./scripts/checkpatch.pl --strict --u-boot "$SEND_DIR"/000[1-9]-*.patch
+   ./scripts/get_maintainer.pl "$SEND_DIR"/000[1-9]-*.patch
+   ls -1 "$SEND_DIR"/*.patch
+   git send-email --dry-run --to=u-boot@lists.u-boot-project.org --cc=... "$SEND_DIR"/*.patch
+   ```
+
+   Confirm the dry-run recipient list and exact patch files, then re-run `git send-email` without
+   `--dry-run` on those exact generated files. If you edit any commit or change the series length,
+   create a fresh `SEND_DIR=$(mktemp -d)` rather than reusing the previous directory.
 
 6. **Track review:** watch the series on Patchwork (`https://patchwork.ozlabs.org/project/uboot/`),
    address review feedback in v2+ with `Series-changes:`, and preserve received `Reviewed-by:` /
@@ -203,8 +256,8 @@ patches sent via `patman` or `git send-email`; no HTML mail and no GitHub pull r
 - [ ] P2-specific seeds (`seeds/cc.its`, `replay/p2-signed.*`, `control-dev.dtb`) and P2/SR-005.1 comments and local path hints removed from the upstream patch.
 - [ ] Crypto stub (`crypto-stub.patch`, `stub.sh`, `FUZZ_CRYPTO_STUB`) and local CI harnesses (`fit_fuzz_ci.c`) kept completely out of the upstream patch.
 - [ ] Commit message / cover letter explains the verified-equals-booted oracle, cites only public CVEs (CVE-2021-27097, CVE-2021-27138, CVE-2026-46728), and clarifies that verified-but-not-booted is not a bypass.
-- [ ] `make sandbox` with `CONFIG_FUZZ=y` (clang, merged from a regular config fragment file with `CONFIG_FUZZ=y` verified after `olddefconfig`) builds cleanly and replays generic seeds (with the matching test control DTB and expected kernel digest staged in `build-fuzz/` when running the full verification + oracle target); default `sandbox_defconfig` also builds cleanly.
+- [ ] `make sandbox` with `CONFIG_FUZZ=y` (clang, merged from a regular config fragment file with `CONFIG_FUZZ=y` verified after `olddefconfig`) builds cleanly and replays generic seeds; for the full verification + oracle target, replay output confirms a known-good generic signed seed verified against the staged control DTB key and loaded its expected kernel (and a flipped digest triggers `UBOOT_FIT_ORACLE: verified!=booted`); default `sandbox_defconfig` also builds cleanly.
 - [ ] Every commit carries a valid `Signed-off-by:` trailer (`git commit -s`).
-- [ ] `scripts/checkpatch.pl --strict --u-boot patches/*.patch` reports 0 errors and 0 warnings.
-- [ ] `get_maintainer.pl patches/*.patch` and standalone `patman send -n` dry-run reviewed; mailing list target is `u-boot@lists.u-boot-project.org`.
+- [ ] `scripts/checkpatch.pl --strict --u-boot` on the commit patches in a fresh `mktemp -d` directory reports 0 errors and 0 warnings.
+- [ ] `get_maintainer.pl` on that directory and standalone `patman send -n` dry-run (or `git send-email --dry-run` on the exact generated files in a fresh `mktemp -d` directory) reviewed; mailing list target is `u-boot@lists.u-boot-project.org`.
 - [ ] No unpatched v2026.07 crash, stack trace, or embargoed detail appears anywhere in the patches or cover letter (see [`../../docs/disclosure-policy.md`](../../docs/disclosure-policy.md)).

@@ -133,12 +133,17 @@ fuzz/uboot-fit/ci-replay.sh --no-build                                          
 fuzz/uboot-fit/ci-replay.sh --version-file fuzz/uboot-fit/pin.txt --out fuzz/uboot-fit/build
 ```
 
-Before replaying, `ci-replay.sh` checks `toolchain.txt` against the pin version/SHA-256 and the
-SHA-256 of `fit_fuzz.c`, `fit_fuzz_ci.c`, and the config fragment so `--no-build` cannot replay a
-stale build; verifies with `dumpimage` that `replay/p2-signed.kernel.sha256` matches the kernel
-payload inside `replay/p2-signed.fit`; and confirms that starting `fuzz_fit_check_format` without
-`p2-signed.kernel.sha256` or `control-dev.dtb` aborts naming each missing file and its `replay/`
-source. It then runs four passes on the real-crypto build, all with `-runs=0`:
+Before replaying, `ci-replay.sh` checks `toolchain.txt` against five inputs — the pin version,
+the tarball SHA-256, and the SHA-256 of `fit_fuzz.c`, `fit_fuzz_ci.c`, and the config fragment
+(`fuzz.config` or the pin's `config:`) — so `--no-build` refuses a build that is stale with
+respect to those inputs. That preflight does **not** hash `crypto-stub.patch`, the compiled-in stub
+digest (`replay/p2-signed.regions.sha256`), or a pin's glue patch (such as `pins/v2021.01.patch`),
+so drop `--no-build` and rebuild whenever any of those change. It also verifies with `dumpimage`
+that `replay/p2-signed.kernel.sha256` matches the kernel payload inside `replay/p2-signed.fit`, and
+confirms that running `fuzz_fit_check_format` over the compiled seeds without
+`p2-signed.kernel.sha256` (checked at libFuzzer's initial empty input) or `control-dev.dtb`
+(checked at the first format-valid seed) aborts naming each missing file and its `replay/` source.
+It then runs four passes on the real-crypto build, all with `-runs=0`:
 
 1. `fuzz_fit_check_format` — replays all seeds with no crash or sanitizer report.
 2. `fuzz_fit_check_format_accept` — aborts unless `fit_check_format()` returns `0`, proving the
@@ -167,10 +172,11 @@ cd fuzz/uboot-fit/build/sandbox
 UBOOT_SB_FUZZ_TEST=fuzz_fit_check_format ./u-boot -runs=0 "$PWD/../replay"
 ```
 
-The target aborts if `control-dev.dtb` or `p2-signed.kernel.sha256` is missing, and names the
-missing file and its `replay/` source: the sandbox's own control DTB has no `/signature` key
-(against which `fit_config_verify()` accepts any FIT), and without the digest the oracle has
-nothing to compare.
+The target reads `p2-signed.kernel.sha256` on the first call (libFuzzer's initial empty input) and
+`control-dev.dtb` on the first input that passes the size check and `fit_check_format()`, aborting
+and naming the missing file and its `replay/` source if either is absent or invalid: the sandbox's
+own control DTB has no `/signature` key (against which `fit_config_verify()` accepts any FIT), and
+without the digest the oracle has nothing to compare.
 
 ## Seeds
 
@@ -189,8 +195,20 @@ match the pin. In a temporary working directory holding a copy of `seeds/cc.its`
 payloads (a few KiB each), and an empty `control.dtb`, it signs `cc.its` into `p2-signed.fit` with
 the pinned tree's `mkimage` and the dev key in `keys/` (writing the `required = "conf"` public key
 into `control.dtb`) under the pin's `SOURCE_DATE_EPOCH`, verifies the result with `fit_check_sign`,
-and atomically stages and renames four files into `replay/` (`p2-signed.fit`, `control-dev.dtb`,
-`p2-signed.kernel.sha256`, `p2-signed.regions.sha256`).
+stages all four output files (`p2-signed.fit`, `control-dev.dtb`, `p2-signed.kernel.sha256`,
+`p2-signed.regions.sha256`) in a temporary directory inside `replay/`, renames them individually
+into `replay/`, and re-verifies `replay/p2-signed.fit` against `replay/control-dev.dtb` with
+`fit_check_sign`.
+
+**Recovery after an interruption:** staging ensures that an error during signing or copying leaves
+`replay/` untouched, but the final four `mv -f` renames happen one file at a time rather than as a
+single multi-file atomic swap. Interrupting `make_seed.sh` mid-rename (for example during dev-key
+rotation) can leave a mixed set in `replay/` (such as a new `p2-signed.fit` beside the old
+`control-dev.dtb` or stale `.sha256` digests). If a run is interrupted or fails, remove any
+leftover `replay/.make_seed.*` staging directory if present, re-run `fuzz/uboot-fit/make_seed.sh`
+and `fuzz/uboot-fit/regress/make_cve_2021_27138.sh`, and run a full `fuzz/uboot-fit/ci-replay.sh`
+(without `--no-build`, so `--crypto-stub` is rebuilt with the updated `p2-signed.regions.sha256`)
+to verify the complete five-file fixture set before committing.
 
 **Dependent regression fixture and dev-key rotation:** `regress/cve-2021-27138.fit` is grafted from
 `replay/p2-signed.fit` and carries its RSA signature. In a fresh clone (where git-ignored `keys/`
