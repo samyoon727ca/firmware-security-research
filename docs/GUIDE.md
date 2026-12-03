@@ -216,8 +216,10 @@ Not tested, or only documented:
   contact are user-confirmed steps; the tooling automates triage and drafting, never the
   judgment ([`disclosure-policy.md`](disclosure-policy.md), roadmap "Working rules").
 - **Fuzz results stay local.** Crashes, corpora, `results/` and the dev signing key are
-  git-ignored (`fuzz/uboot-fit/.gitignore`); under CI, `ci-replay.sh` prints only counts or the
-  failing test name, never a log (`fuzz/uboot-fit/ci-replay.sh:139`).
+  git-ignored (`fuzz/uboot-fit/.gitignore`); under CI, `ci-replay.sh` keeps raw libFuzzer/ASan
+  logs in `results/` and prints only counts or the failing test name for replay passes
+  (`fuzz/uboot-fit/ci-replay.sh:185`), though it currently echoes `confirm.sh`'s verdict summary
+  for the two committed seeds (`fuzz/uboot-fit/ci-replay.sh:270`).
 - **Pinned and reproducible.** U-Boot is pinned by SHA-256 with a fixed build timestamp so the
   signed seed is byte-identical on every build (`fuzz/uboot-fit/pin.txt`); `ci-replay.sh`
   refuses to replay a build that does not match the pin (`fuzz/uboot-fit/ci-replay.sh:75`).

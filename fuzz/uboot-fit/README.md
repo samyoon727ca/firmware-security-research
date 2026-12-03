@@ -33,8 +33,12 @@ in CI.
 - **Zero public leakage for v2026.07 hits:** any crash, sanitizer report, or
   `UBOOT_FIT_ORACLE: verified!=booted` hit on **U-Boot v2026.07** is unreported by definition and
   goes **nowhere public** — no GitHub issue, no CI log, no commit message, no branch name, and no
-  PR text. Never commit or paste crashing input bytes, stack traces, crash filenames, or digests;
-  record hashes and provenance in paperwork only after coordinated disclosure clears them.
+  PR text. During the embargo, keep crashing input bytes, stack traces, minimized reproducers,
+  affected versions, and input/binary hashes strictly private under the git-ignored
+  `drafts/private/` directory (as needed for the private vendor report under
+  [`../../docs/disclosure-policy.md`](../../docs/disclosure-policy.md) §3); never commit or paste
+  them into tracked files or public channels. Publish sanitized provenance, versions, hashes, and
+  writeups in tracked repository files only after coordinated disclosure clears them.
 - **Coordinated disclosure and embargo guard:** follow
   [`../../docs/disclosure-policy.md`](../../docs/disclosure-policy.md). Stage pre-disclosure notes,
   minimized reproducers, and drafts under the git-ignored `drafts/private/` directory, protected by
@@ -47,10 +51,20 @@ in CI.
     `--no-verify`.
 - **CI boundary:** [`.github/workflows/uboot-fit.yml`](../../.github/workflows/uboot-fit.yml)
   replays only the committed seeds (`-runs=0`, no mutation) and never runs a fuzzing campaign
-  (`bench.sh` refuses to run when `$CI` or `$GITHUB_ACTIONS` is set). Under CI, `ci-replay.sh` and
-  `regress/check_cve_2026_46728.sh` keep full logs in `results/` without printing them (printing
-  only seed/run counts or per-build pass/fail, and on failure only the fuzz-test name and exit
-  code), and the workflow never uploads `results/`.
+  (`bench.sh` refuses to run when `$CI` or `$GITHUB_ACTIONS` is set). Under CI, neither
+  `ci-replay.sh` nor `regress/check_cve_2026_46728.sh` prints raw libFuzzer/ASan logs, and the
+  workflow never uploads `results/`:
+  - For libFuzzer replay passes, missing-file checks, and the v2021.01 regression, `ci-replay.sh`
+    keeps raw logs in `results/` and prints only seed/run counts on success or the fuzz-test name
+    and exit code on failure; `regress/check_cve_2026_46728.sh` suppresses `confirm.sh` stdout under
+    CI and prints only the per-build outcome.
+  - **Current `ci-replay.sh` exception:** `ci-replay.sh` currently echoes `confirm.sh`'s summary
+    stdout for the two committed seeds (`p2-signed.fit` and `minimal.itb`) before checking the
+    verdicts. If a committed seed unexpectedly crashed or tripped the oracle during confirmation,
+    that output would expose the verdict line (verdict, exit code and `oracle: verified!=booted`
+    marker if hit, input SHA-256, input path, and log path) in the CI log, while the raw
+    per-input sanitizer log itself stays in `results/`. Suppressing unexpected `confirm.sh`
+    verdicts in CI is tracked separately (script changes are outside this documentation slice).
 
 ## Files
 
@@ -94,10 +108,13 @@ fuzz/uboot-fit/build.sh --version-file fuzz/uboot-fit/pin.txt --out fuzz/uboot-f
 ```
 
 The build uses U-Boot's own fuzz mechanism (`CONFIG_FUZZ` adds `-fsanitize=fuzzer,address`; the
-target registers with `FUZZ_TEST`), so `fit_fuzz.c` can go upstream unchanged. `build.sh` verifies
-that every line of `fuzz.config` survived `olddefconfig`, that the linked `u-boot` defines
-`LLVMFuzzerTestOneInput`, `__asan_init`, and the targets, and that stub marks (`stub.sh`) are
-present only in `--crypto-stub` builds.
+target registers with `FUZZ_TEST`), so `fit_fuzz.c` integrates directly into U-Boot's `test/fuzz/`
+infrastructure (see [`UPSTREAM.md`](UPSTREAM.md) for the upstream cleanup: removing P2-specific
+names and comments, and deciding whether to split out the self-contained `fit_check_format()` check
+from the full verification + oracle check that requires a control DTB and expected kernel digest).
+`build.sh` verifies that every line of `fuzz.config` survived `olddefconfig`, that the linked
+`u-boot` defines `LLVMFuzzerTestOneInput`, `__asan_init`, and the targets, and that stub marks
+(`stub.sh`) are present only in `--crypto-stub` builds.
 
 ## Self-test and replay (what CI runs)
 
@@ -116,7 +133,12 @@ fuzz/uboot-fit/ci-replay.sh --no-build                                          
 fuzz/uboot-fit/ci-replay.sh --version-file fuzz/uboot-fit/pin.txt --out fuzz/uboot-fit/build
 ```
 
-`ci-replay.sh` runs four passes on the real-crypto build, all with `-runs=0`:
+Before replaying, `ci-replay.sh` checks `toolchain.txt` against the pin version/SHA-256 and the
+SHA-256 of `fit_fuzz.c`, `fit_fuzz_ci.c`, and the config fragment so `--no-build` cannot replay a
+stale build; verifies with `dumpimage` that `replay/p2-signed.kernel.sha256` matches the kernel
+payload inside `replay/p2-signed.fit`; and confirms that starting `fuzz_fit_check_format` without
+`p2-signed.kernel.sha256` or `control-dev.dtb` aborts naming each missing file and its `replay/`
+source. It then runs four passes on the real-crypto build, all with `-runs=0`:
 
 1. `fuzz_fit_check_format` — replays all seeds with no crash or sanitizer report.
 2. `fuzz_fit_check_format_accept` — aborts unless `fit_check_format()` returns `0`, proving the
@@ -131,24 +153,24 @@ fuzz/uboot-fit/ci-replay.sh --version-file fuzz/uboot-fit/pin.txt --out fuzz/ubo
 4. `fuzz_fit_oracle_hook_check` — must **fail** by aborting at the oracle with the
    `UBOOT_FIT_ORACLE: verified!=booted` marker (artefact saved to `results/oracle-hook-crash-*`).
 
-Before replaying, `ci-replay.sh` checks `toolchain.txt` against the pin version/SHA-256 and the
-SHA-256 of `fit_fuzz.c`, `fit_fuzz_ci.c`, and the config fragment so `--no-build` cannot replay a
-stale build. It then replays the seeds through the `--crypto-stub` build (asserting both stub marks,
-acceptance of a flipped signature byte, and the oracle hook), verifies `confirm.sh` marks
-`p2-signed.fit` `verified` and `minimal.itb` `rejected`, and runs the CVE-2021-27138 regression.
+It then replays the seeds through the `--crypto-stub` build (asserting both stub marks, acceptance
+of a flipped signature byte, and the oracle hook), verifies `confirm.sh` marks `p2-signed.fit`
+`verified` and `minimal.itb` `rejected`, and runs the CVE-2021-27138 regression.
 
-To replay a single input or directory by hand, run from the build directory (the sandbox reads
-`test.dtb`, `control-dev.dtb`, and `p2-signed.kernel.sha256` from the working directory, which
-`ci-replay.sh` copies there, and writes compiled seeds into `build/replay/`):
+To replay a single input or directory by hand: the sandbox finds `test.dtb`, and the target reads
+`control-dev.dtb` and `p2-signed.kernel.sha256`, relative to the working directory, so run from the
+build directory and pass absolute paths (`ci-replay.sh` copies both files there, and
+`build/replay/` holds the compiled seeds once it has run):
 
 ```bash
 cd fuzz/uboot-fit/build/sandbox
 UBOOT_SB_FUZZ_TEST=fuzz_fit_check_format ./u-boot -runs=0 "$PWD/../replay"
 ```
 
-The target aborts if `control-dev.dtb` or `p2-signed.kernel.sha256` is missing: the sandbox's own
-control DTB has no `/signature` key (against which `fit_config_verify()` accepts any FIT), and
-without the digest the oracle has nothing to compare.
+The target aborts if `control-dev.dtb` or `p2-signed.kernel.sha256` is missing, and names the
+missing file and its `replay/` source: the sandbox's own control DTB has no `/signature` key
+(against which `fit_config_verify()` accepts any FIT), and without the digest the oracle has
+nothing to compare.
 
 ## Seeds
 
@@ -158,15 +180,28 @@ Regenerate the committed dev-signed seed from `seeds/cc.its` using the pinned tr
 ```bash
 fuzz/uboot-fit/build.sh                                      # build the pinned tree first
 fuzz/uboot-fit/make_seed.sh                                  # defaults: fuzz/uboot-fit/pin.txt and build/
-fuzz/uboot-fit/build.sh --crypto-stub                        # rebuild stub: compiles in p2-signed.regions.sha256
+fuzz/uboot-fit/regress/make_cve_2021_27138.sh                # re-graft from the new p2-signed.fit
+fuzz/uboot-fit/ci-replay.sh                                  # rebuilds stub + verifies fixed-corpus replay and v2021.01
 ```
 
 `make_seed.sh` accepts `--version-file <pin>` and `--out <dir>` and refuses a build that does not
-match the pin. It copies `seeds/cc.its` next to fixed dummy payloads (a few KiB each), signs with
-`mkimage -f cc.its -k keys -K control.dtb -r` under the pin's `SOURCE_DATE_EPOCH`, verifies with
-`fit_check_sign`, and writes four files to `replay/` (`p2-signed.fit`, `control-dev.dtb`,
-`p2-signed.kernel.sha256`, `p2-signed.regions.sha256`). Commit all four together so the seed
-matches its control DTB and digests.
+match the pin. In a temporary working directory holding a copy of `seeds/cc.its`, fixed dummy
+payloads (a few KiB each), and an empty `control.dtb`, it signs `cc.its` into `p2-signed.fit` with
+the pinned tree's `mkimage` and the dev key in `keys/` (writing the `required = "conf"` public key
+into `control.dtb`) under the pin's `SOURCE_DATE_EPOCH`, verifies the result with `fit_check_sign`,
+and atomically stages and renames four files into `replay/` (`p2-signed.fit`, `control-dev.dtb`,
+`p2-signed.kernel.sha256`, `p2-signed.regions.sha256`).
+
+**Dependent regression fixture and dev-key rotation:** `regress/cve-2021-27138.fit` is grafted from
+`replay/p2-signed.fit` and carries its RSA signature. In a fresh clone (where git-ignored `keys/`
+does not exist yet) or after deleting `keys/` to rotate the dev key, `make_seed.sh` creates a new
+key and updates `replay/control-dev.dtb`; committing only the four `replay/` files leaves
+`regress/cve-2021-27138.fit` signed by the old key, breaking the v2021.01 positive control in CI.
+Always re-run `fuzz/uboot-fit/regress/make_cve_2021_27138.sh`, commit all five files together
+(`replay/p2-signed.fit`, `replay/control-dev.dtb`, `replay/p2-signed.kernel.sha256`,
+`replay/p2-signed.regions.sha256`, and `regress/cve-2021-27138.fit`), and require
+`fuzz/uboot-fit/ci-replay.sh` (which also rebuilds `--crypto-stub` with the updated
+`p2-signed.regions.sha256`) to pass before committing.
 
 **The key is dev-only.** `make_seed.sh` creates an RSA-3072 key at `keys/cc-os-dev.key` (+ `.crt`)
 on first use and reuses it thereafter; delete `keys/` to rotate it. `keys/` is git-ignored and the
@@ -216,9 +251,12 @@ crypto-stub mark, runs each input once through `fuzz_fit_confirm` (`-runs=0 -tim
 `<out>/results/confirm.txt`, and writes per-input logs to `<out>/results/confirm-<sha256>.log`:
 
 ```bash
-fuzz/uboot-fit/confirm.sh <input>...
-fuzz/uboot-fit/confirm.sh --version-file fuzz/uboot-fit/pin.txt --out fuzz/uboot-fit/build -- <input>...
+fuzz/uboot-fit/confirm.sh fuzz/uboot-fit/replay/p2-signed.fit
+fuzz/uboot-fit/confirm.sh --version-file fuzz/uboot-fit/pin.txt --out fuzz/uboot-fit/build -- fuzz/uboot-fit/replay/p2-signed.fit
 ```
+
+Passing the committed signed seed above produces a `verified` verdict; pass one or more local
+candidate files (after `--` if any path starts with `-`) when confirming campaign hits.
 
 ### Local fuzzing campaign (never in CI)
 
@@ -334,8 +372,9 @@ list workflow, and framing the oracle).
 - **Short inputs:** inputs smaller than one `struct fdt_header` (40 bytes) are skipped because
   `fdt_check_header()` reads a full header before checking the size.
 - **`--out` safety:** `build.sh` deletes and recreates `<out>/src` and `<out>/sandbox` (`stub-*`
-  with `--crypto-stub`), and `ci-replay.sh` recreates `<out>/replay` and `<out>/signed`; both
-  refuse an `--out` directory that is not new, empty, or marked with `.uboot-fit-build`.
+  with `--crypto-stub`), and `ci-replay.sh` recreates `<out>/replay`, `<out>/signed`,
+  `<out>/signed-kernel`, and `<out>/regress`; both refuse an `--out` directory that is not new,
+  empty, or marked with `.uboot-fit-build`.
 - **Older releases:** trees before roughly 2022 lack `test/fuzz/` and have a single-argument
   `fit_check_format()`; their pin specifies a glue `patch:` and `config:` (`pins/v2021.01.txt`).
 - **Pin provenance:** `pin.txt` matches `cc/uboot/pin.txt` in `uas-sec-p2-verified-boot` (version,
