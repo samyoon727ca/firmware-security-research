@@ -233,24 +233,34 @@ patches sent via `patman` or `git send-email`; no HTML mail and no GitHub pull r
    ```
 
    Without `patman`, create a fresh temporary directory with `mktemp -d` for each series you plan to
-   send (never reuse an older patch directory), check the numbered commit patches, review the exact
-   file list, dry-run `git send-email`, and send only the exact files generated for that series:
+   send (never reuse an older patch directory), build the list of all numbered commit patches once
+   (excluding only the cover letter), pass that complete list to both `checkpatch.pl` and
+   `get_maintainer.pl`, review the exact file list (including the reviewed cover letter when
+   generated), and dry-run `git send-email` on those exact files:
 
    ```bash
    SEND_DIR=$(mktemp -d)
    # Single patch:
    git format-patch -o "$SEND_DIR" -1
-   # Or two-patch series with cover letter (edit "$SEND_DIR/0000-cover-letter.patch" before sending):
+   # Or multi-patch series with cover letter (edit "$SEND_DIR/0000-cover-letter.patch" before sending):
    # git format-patch --cover-letter -o "$SEND_DIR" HEAD~2..HEAD
-   ./scripts/checkpatch.pl --strict --u-boot "$SEND_DIR"/000[1-9]-*.patch
-   ./scripts/get_maintainer.pl "$SEND_DIR"/000[1-9]-*.patch
-   ls -1 "$SEND_DIR"/*.patch
-   git send-email --dry-run --to=u-boot@lists.u-boot-project.org --cc=... "$SEND_DIR"/*.patch
+   COMMIT_PATCHES=()
+   SEND_PATCHES=()
+   for p in "$SEND_DIR"/*.patch; do
+     SEND_PATCHES+=("$p")
+     [[ ${p##*/} =~ ^(v[0-9]+-)?0000-cover-letter\.patch$ ]] || COMMIT_PATCHES+=("$p")
+   done
+   ./scripts/checkpatch.pl --strict --u-boot "${COMMIT_PATCHES[@]}"
+   ./scripts/get_maintainer.pl "${COMMIT_PATCHES[@]}"
+   printf '%s\n' "${SEND_PATCHES[@]}"
+   git send-email --dry-run --to=u-boot@lists.u-boot-project.org --cc=... "${SEND_PATCHES[@]}"
    ```
 
-   Confirm the dry-run recipient list and exact patch files, then re-run `git send-email` without
-   `--dry-run` on those exact generated files. If you edit any commit or change the series length,
-   create a fresh `SEND_DIR=$(mktemp -d)` rather than reusing the previous directory.
+   Confirm the dry-run recipient list and exact patch files (including the reviewed cover letter, if
+   generated), then repeat that `git send-email` command without `--dry-run` using the same
+   `"${SEND_PATCHES[@]}"` list. If you edit any commit or change the series length, create a fresh
+   `SEND_DIR=$(mktemp -d)` and rebuild `COMMIT_PATCHES` and `SEND_PATCHES` rather than reusing the
+   previous directory.
 
 6. **Track review:** watch the series on Patchwork (`https://patchwork.ozlabs.org/project/uboot/`),
    address review feedback in v2+ with `Series-changes:`, and preserve received `Reviewed-by:` /
@@ -263,6 +273,6 @@ patches sent via `patman` or `git send-email`; no HTML mail and no GitHub pull r
 - [ ] Commit message / cover letter explains the verified-equals-booted oracle, cites only public CVEs (CVE-2021-27097, CVE-2021-27138, CVE-2026-46728), and clarifies that verified-but-not-booted is not a bypass.
 - [ ] `make sandbox` with `CONFIG_FUZZ=y` (clang, merged from a regular config fragment file with `CONFIG_FUZZ=y` verified after `olddefconfig`) builds cleanly and replays generic seeds; for the full verification + oracle target, replay output confirms a known-good generic signed seed verified against the staged control DTB key and loaded its expected kernel (and a flipped digest triggers `UBOOT_FIT_ORACLE: verified!=booted`); default `sandbox_defconfig` also builds cleanly.
 - [ ] Every commit carries a valid `Signed-off-by:` trailer (`git commit -s`).
-- [ ] `scripts/checkpatch.pl --strict --u-boot` on the commit patches in a fresh `mktemp -d` directory reports 0 errors and 0 warnings.
-- [ ] `get_maintainer.pl` on that directory and standalone `patman send -n` dry-run (or `git send-email --dry-run` on the exact generated files in a fresh `mktemp -d` directory) reviewed; mailing list target is `u-boot@lists.u-boot-project.org`.
+- [ ] `scripts/checkpatch.pl --strict --u-boot` on all numbered commit patches in a fresh `mktemp -d` directory reports 0 errors and 0 warnings.
+- [ ] `get_maintainer.pl` on all numbered commit patches and standalone `patman send -n` dry-run (or `git send-email --dry-run` on the exact generated files — including the reviewed cover letter if present — in a fresh `mktemp -d` directory) reviewed; mailing list target is `u-boot@lists.u-boot-project.org`.
 - [ ] No unpatched v2026.07 crash, stack trace, or embargoed detail appears anywhere in the patches or cover letter (see [`../../docs/disclosure-policy.md`](../../docs/disclosure-policy.md)).

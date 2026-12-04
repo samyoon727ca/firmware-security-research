@@ -43,8 +43,13 @@ in CI.
   [`../../docs/disclosure-policy.md`](../../docs/disclosure-policy.md). Stage pre-disclosure notes,
   minimized reproducers, and drafts under the git-ignored `drafts/private/` directory, protected by
   [`../../tools/embargo-guard.sh`](../../tools/embargo-guard.sh):
-  - install the git hooks once per clone (`tools/install-hooks.sh` — pre-commit, commit-msg,
-    pre-push);
+  - run `tools/install-hooks.sh` once per clone to install the `pre-commit`, `commit-msg`, and
+    `pre-push` hooks; if an unrelated hook already exists, the installer prints `SKIPPED <hook>`
+    with the integration line to add, leaves that hook untouched, and continues — follow the
+    printed integration instruction for every `SKIPPED` hook (so the hook invokes the guard before
+    exiting and stays executable), then run `sh tools/embargo-guard.sh status` and verify that all
+    three hooks (`pre-commit`, `commit-msg`, `pre-push`) report `installed` and invoke
+    `embargo-guard`;
   - add embargo regexes to the local, untracked `drafts/private/.embargo-patterns` (never track or
     copy it);
   - audit the checkout with `sh tools/embargo-guard.sh scan-tree` and never bypass hooks with
@@ -57,10 +62,16 @@ in CI.
   `$GITHUB_ACTIONS` is set). Under CI, neither `ci-replay.sh` nor
   `regress/check_cve_2026_46728.sh` prints raw libFuzzer/ASan logs, and the workflow never
   uploads `results/`:
-  - For libFuzzer replay passes, missing-file checks, and the v2021.01 regression, `ci-replay.sh`
-    keeps raw logs in `results/` and prints only seed/run counts on success or the fuzz-test name
-    and exit code on failure; `regress/check_cve_2026_46728.sh` suppresses `confirm.sh` stdout under
-    CI and prints only the per-build outcome.
+  - For libFuzzer replay passes (`replay()`), `ci-replay.sh` keeps raw logs in `results/` and
+    prints only libFuzzer's seed-corpus and run-count lines on success (plus a fixed pass summary)
+    or the fuzz-test name and exit code on failure (`ci-replay.sh:193`, `:197`). For the remaining
+    checks — stub-mark and seed-digest verification (`ci-replay.sh:116`, `:137`), missing-file
+    checks (`ci-replay.sh:223`), the oracle test hooks (`ci-replay.sh:250`, `:265`), and the public
+    CVE-2021-27138 regression (`ci-replay.sh:285`, `:302`, which names the expected outcome, loaded
+    node `kernel@1`, and exit code on v2021.01) — `ci-replay.sh` keeps all raw logs in `results/`
+    and prints fixed status messages (or a fixed failure message with the exit code).
+    `regress/check_cve_2026_46728.sh` suppresses `confirm.sh` stdout under CI and prints only fixed
+    per-build outcome status messages while keeping raw logs in `results/`.
   - **Current `ci-replay.sh` exception:** `ci-replay.sh` currently echoes `confirm.sh`'s summary
     stdout for the two committed seeds (`p2-signed.fit` and `minimal.itb`) before checking the
     verdicts. If a committed seed unexpectedly crashed or tripped the oracle during confirmation,
@@ -184,10 +195,20 @@ UBOOT_SB_FUZZ_TEST=fuzz_fit_check_format ./u-boot -runs=0 "$PWD/../replay"
 ```
 
 The target reads `p2-signed.kernel.sha256` on the first call (libFuzzer's initial empty input) and
-`control-dev.dtb` on the first input that passes the size check and `fit_check_format()`, aborting
-and naming the missing file and its `replay/` source if either is absent or invalid: the sandbox's
-own control DTB has no `/signature` key (against which `fit_config_verify()` accepts any FIT), and
-without the digest the oracle has nothing to compare.
+`control-dev.dtb` on the first input that passes the size check and `fit_check_format()`:
+
+- **Missing or invalid file (`fit_fuzz_no_file()`, `fit_fuzz.c:104-109`):** if
+  `p2-signed.kernel.sha256` is absent, unreadable, or not a valid 64-character hex digest
+  (`fit_fuzz.c:161-165`), or if `control-dev.dtb` is absent, unreadable, or fails `fdt_check_full()`
+  (`fit_fuzz.c:119-121`), the target aborts with a diagnostic naming the file and its
+  `fuzz/uboot-fit/replay/` source.
+- **Missing signature key (`fit_fuzz.c:122-127`):** if `control-dev.dtb` is a structurally valid
+  FDT with no `/signature` node or child key subnode, it takes a separate abort path that prints
+  `fit_fuzz: control-dev.dtb has no /signature key` (naming the DTB and missing key, without naming
+  the `replay/` source).
+
+Both checks are mandatory: the sandbox's own control DTB has no `/signature` key (against which
+`fit_config_verify()` accepts any FIT), and without the digest the oracle has nothing to compare.
 
 ## Seeds
 
