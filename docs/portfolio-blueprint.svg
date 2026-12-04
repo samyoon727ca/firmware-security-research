@@ -12,7 +12,7 @@
 
   <!-- header -->
   <text class="t title fg" x="40" y="56" font-size="29">Embedded &amp; Firmware Security &#8212; Portfolio Blueprint</text>
-  <text class="m mut" x="41" y="82" font-size="13.5">Target: Systems Security Engineer  &#183;  UNCLASSIFIED, open targets only  &#183;  end-state goal</text>
+  <text class="m mut" x="41" y="82" font-size="13.5">Scope: Embedded &amp; Firmware Security  &#183;  UNCLASSIFIED, open targets only  &#183;  end-state blueprint</text>
 
   <!-- legend -->
   <g font-size="12" class="m">

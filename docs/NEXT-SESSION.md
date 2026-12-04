@@ -81,18 +81,22 @@ a byte-fuzz). Scope + ranking:
 full sequence: [`track1-uas-run-plan.md`](track1-uas-run-plan.md). Reproduce H1 / target B / H3: the
 *Reproduce* section of each results doc.
 
-**P7.4 — U-Boot FIT fuzz target, Phase 0 built:** the pinned v2026.07 sandbox builds with
-libFuzzer + ASan and links a `fit_check_format()` harness (U-Boot's own `FUZZ_TEST` mechanism);
-CI replays the committed seed only, with no mutation and no raw sanitizer log in the public job
-output. A dev-signed seed now runs through `fit_config_verify`, and a verified-equals-booted
-oracle checks that the kernel bootm's `fit_image_load()` returns is the signed one (CI shows the
-seed quiet and the oracle's test hook firing). See
-[`../fuzz/uboot-fit/README.md`](../fuzz/uboot-fit/README.md). Two n-day regressions show the
-oracle firing on real bypasses: CVE-2021-27138 on v2021.01, and CVE-2026-46728 at its fix's parent
-(quiet at the fix and on 2026.07). P2's pinned U-Boot is that same 2026.07 with no patches, so P2
+**P7.4 — U-Boot FIT fuzz target (harness in place; fuzzing campaign is local and not run in CI):**
+the pinned v2026.07 sandbox builds with libFuzzer + ASan (real-crypto and opt-in `--crypto-stub`
+variants, with `confirm.sh` for real-crypto verification and local `bench.sh`) and links
+`fit_check_format()`, `fit_config_verify()`, and a verified-equals-booted oracle via bootm's
+`fit_image_load()` (U-Boot's own `FUZZ_TEST` mechanism). CI performs no live mutation (`-runs=0`,
+no raw sanitizer log in public job output) and replays committed seeds and fixed regression
+fixtures — checking the oracle's test hook, the committed CVE-2021-27138 fixture (fires on
+v2021.01, rejected on 2026.07), and the deterministic CVE-2026-46728 input generated from
+`replay/p2-signed.fit` at `regress/check_cve_2026_46728.sh:59` and passed to `confirm.sh` (fires
+at its fix's parent, quiet at the fix and on 2026.07). P2's pinned U-Boot is that same 2026.07 with no patches, so P2
 is not affected
 ([`../fuzz/uboot-fit/regressions/CVE-2026-46728-p2-status.md`](../fuzz/uboot-fit/regressions/CVE-2026-46728-p2-status.md));
-recording that in P2's own repo is a P2 follow-up.
+recording that in P2's own repo is a P2 follow-up. Usage, the results-stay-local rule, and the
+upstream `test/fuzz/` submission checklist live in
+[`../fuzz/uboot-fit/README.md`](../fuzz/uboot-fit/README.md) and
+[`../fuzz/uboot-fit/UPSTREAM.md`](../fuzz/uboot-fit/UPSTREAM.md).
 
 Guardrails unchanged: WSL for the gate (keep it green), a new branch — never `main`, coordinated
 disclosure / no committed blobs, and

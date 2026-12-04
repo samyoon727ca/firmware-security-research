@@ -63,7 +63,7 @@ IDs are stable and are the ones other documents cite (for example "P5.1").
 | P7.1 | PX4 re-anchor and CVE-2026-1579 dedup pass | done (2026-09-21) | Embedded assessment; architecture |
 | P7.2 | [Micro-XRCE-DDS Agent assessment](../research/uas-autonomy/phase2-micro-xrce-dds-scope.md) | in progress (see run 4) | Embedded assessment; software assurance; cyber T&E |
 | P7.3 | Flight-controller secure-boot teardown | planned (needs an owned board) | Embedded hardware; anti-tamper |
-| P7.4 | [U-Boot FIT parser fuzz target](../fuzz/uboot-fit/README.md) (`fit_check_format`, pinned v2026.07 sandbox) | built (Phase 0: libFuzzer + ASan build links; dev-signed seed through `fit_config_verify`; verified-equals-booted oracle via bootm's `fit_image_load()`; CI replays the seeds and fires the oracle's test hook; n-day regressions: the oracle fires on CVE-2021-27138 at v2021.01 and on CVE-2026-46728 at its fix's parent, quiet on the fixed trees; P2's pinned U-Boot 2026.07 checked against CVE-2026-46728: not affected, [status](../fuzz/uboot-fit/regressions/CVE-2026-46728-p2-status.md); no campaign yet) | Secure boot; software assurance; cyber T&E |
+| P7.4 | [U-Boot FIT parser fuzz target](../fuzz/uboot-fit/README.md) (`fit_check_format`, `fit_config_verify`, verified-equals-booted oracle; pinned v2026.07 sandbox) | built — harness in place; fuzzing campaign is local and not run in CI (libFuzzer + ASan real-crypto and `--crypto-stub` builds; dev-signed seed through `fit_config_verify`; verified-equals-booted oracle via bootm's `fit_image_load()`; `confirm.sh` real-crypto verifier and local `bench.sh`; CI replays the seeds and fires the oracle's test hook; n-day regressions: the oracle fires on CVE-2021-27138 at v2021.01 and on CVE-2026-46728 at its fix's parent, quiet on the fixed trees; P2's pinned U-Boot 2026.07 checked against CVE-2026-46728: not affected, [status](../fuzz/uboot-fit/regressions/CVE-2026-46728-p2-status.md); [upstream checklist](../fuzz/uboot-fit/UPSTREAM.md)) | Secure boot; software assurance; cyber T&E |
 | T2 | [GNSS-spoofing test plan](track2/uas-gnss-spoofing-test-plan.md) | plan written; SITL run pending | Cyber T&E |
 
 ## Next
@@ -92,7 +92,7 @@ IDs are stable and are the ones other documents cite (for example "P5.1").
 | 7. Briefing, visual and written | P6.3, P4.1, P2.4, P3.1, P3.3 |
 | Systems-language build | P6.2 |
 
-Certifications: Security+ and CASP+ / SecurityX (held); CISSP (in progress). The same list
+Certifications (DoD 8140, out-of-band): Security+, CASP+ / SecurityX, and CISSP. The same list
 appears in cell 8 of [`portfolio-blueprint.svg`](portfolio-blueprint.svg); keep the two in step.
 
 ## Working rules

@@ -95,7 +95,7 @@ Three side pipelines sit next to the funnel:
 | `tools/embargo-guard.sh`, `tools/install-hooks.sh` | Git hooks that keep pre-disclosure material out of this public repo |
 | `tools/mavlink-sectest/` | MAVLink SITL test harness |
 | `tools/mavlink-signing/` | Rust MAVLink v2 signing crate and its spec |
-| `fuzz/uboot-fit/` | U-Boot FIT parser fuzz target, pin, seeds, crypto-stub patch, CI replay, `confirm.sh`/`bench.sh`, CVE-2026-46728 regression notes |
+| `fuzz/uboot-fit/` | U-Boot FIT parser fuzz target, pin, seeds, crypto-stub patch, CI replay, `confirm.sh`/`bench.sh`, n-day regressions, upstream checklist (`UPSTREAM.md`) |
 | `research/dlink-rtl819x/`, `research/zyxel-cpe/`, `research/draytek-vigor/` | Track 1 router runs 1 to 3: logs, hashes, Ghidra scripts, finding paperwork |
 | `research/uas-autonomy/` | Run 4: Micro-XRCE-DDS Agent scope, fuzz harnesses (`ucdr_fuzz`, `agent_fuzz`, `xrce_probe`) and results |
 | `writeups/` | Published case studies (both deduped as n-days) |
@@ -216,8 +216,12 @@ Not tested, or only documented:
   contact are user-confirmed steps; the tooling automates triage and drafting, never the
   judgment ([`disclosure-policy.md`](disclosure-policy.md), roadmap "Working rules").
 - **Fuzz results stay local.** Crashes, corpora, `results/` and the dev signing key are
-  git-ignored (`fuzz/uboot-fit/.gitignore`); under CI, `ci-replay.sh` prints only counts or the
-  failing test name, never a log (`fuzz/uboot-fit/ci-replay.sh:139`).
+  git-ignored (`fuzz/uboot-fit/.gitignore`); under CI, `ci-replay.sh` keeps raw libFuzzer/ASan
+  logs in `results/`. Replay reports a banner mismatch first if one occurs. With the expected
+  banner, a nonzero sandbox exit prints the test name and exit code. A zero exit prints the
+  available seed/run counts, followed by the specific assertion if a count check fails
+  (`fuzz/uboot-fit/ci-replay.sh:181-205`). Other checks print status messages, including
+  `confirm.sh`'s verdict summary for the two committed seeds (`fuzz/uboot-fit/ci-replay.sh:270`).
 - **Pinned and reproducible.** U-Boot is pinned by SHA-256 with a fixed build timestamp so the
   signed seed is byte-identical on every build (`fuzz/uboot-fit/pin.txt`); `ci-replay.sh`
   refuses to replay a build that does not match the pin (`fuzz/uboot-fit/ci-replay.sh:75`).
@@ -243,9 +247,11 @@ Not tested, or only documented:
   ([`roadmap.md`](roadmap.md) "Next").
 - **Run 4 (P7.2) in progress**: hypotheses H2 and H4 are not yet tested
   (`research/uas-autonomy/`, roadmap "Next" item 1).
-- **U-Boot fuzz target is Phase 0**: builds both variants and replays, exec/s measured, no
-  campaign run (`fuzz/uboot-fit/README.md`, "Crypto-stub build"); older releases such
-  as v2021.01 need a different entry point (`fuzz/uboot-fit/README.md`, "Notes").
+- **U-Boot FIT fuzz target**: harness is in place (real-crypto and `--crypto-stub` builds, replay,
+  exec/s measured, CVE-2021-27138 and CVE-2026-46728 regressions, upstream checklist); fuzzing
+  campaigns are local and not run in CI (`fuzz/uboot-fit/README.md`, "Crypto-stub build" and
+  "Results stay local"). Older releases such as v2021.01 need a pin glue patch
+  (`fuzz/uboot-fit/README.md`, "Notes").
 - **GNSS-spoofing plan (T2)** is written but its SITL run is pending
   (`docs/track2/uas-gnss-spoofing-test-plan.md`).
 - **P7.3** flight-controller teardown needs an owned board; the run 3 case study has no
