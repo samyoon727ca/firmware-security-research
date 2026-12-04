@@ -92,7 +92,7 @@ IDs are stable and are the ones other documents cite (for example "P5.1").
 | 7. Briefing, visual and written | P6.3, P4.1, P2.4, P3.1, P3.3 |
 | Systems-language build | P6.2 |
 
-Certifications: Security+ and CASP+ / SecurityX (held); CISSP (in progress). The same list
+Certifications (DoD 8140, out-of-band): Security+, CASP+ / SecurityX, and CISSP. The same list
 appears in cell 8 of [`portfolio-blueprint.svg`](portfolio-blueprint.svg); keep the two in step.
 
 ## Working rules

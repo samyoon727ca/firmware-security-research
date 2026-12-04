@@ -65,8 +65,10 @@ reviewers see why it is there and how it avoids false positives:
 
 ## 3. Build, style, and DCO checks in a U-Boot git tree
 
-Run these inside a clean upstream U-Boot git checkout (rebased onto `master` or `next` per U-Boot
-custodian guidance) with your patch applied:
+Run these inside a clean upstream U-Boot git checkout — rebase new features onto `next` when that
+branch is open and onto `main` otherwise (see the
+[U-Boot patch submission rules](https://docs.u-boot.org/en/latest/develop/sending_patches.html#general-patch-submission-rules))
+— with your patch applied:
 
 1. **Build `sandbox` with `CONFIG_FUZZ` (clang):**
 
@@ -218,13 +220,16 @@ patches sent via `patman` or `git send-email`; no HTML mail and no GitHub pull r
    anything):
 
    ```bash
-   patman send -n -c 1    # -c N for an N-patch series
+   SERIES_COUNT=1    # set to 2 for a two-patch series (or N for an N-patch series)
+   patman send -n -c "$SERIES_COUNT"
    ```
 
-5. **Send when ready** (requires `[sendemail]` configured in `~/.gitconfig`):
+5. **Send when ready** (requires `[sendemail]` configured in `~/.gitconfig`): repeat the exact
+   reviewed dry-run command with only `-n` removed — keep the same `SERIES_COUNT` and never
+   reset `-c` to `1`:
 
    ```bash
-   patman send -c 1
+   patman send -c "$SERIES_COUNT"
    ```
 
    Without `patman`, create a fresh temporary directory with `mktemp -d` for each series you plan to

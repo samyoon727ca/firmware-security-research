@@ -85,10 +85,12 @@ full sequence: [`track1-uas-run-plan.md`](track1-uas-run-plan.md). Reproduce H1 
 the pinned v2026.07 sandbox builds with libFuzzer + ASan (real-crypto and opt-in `--crypto-stub`
 variants, with `confirm.sh` for real-crypto verification and local `bench.sh`) and links
 `fit_check_format()`, `fit_config_verify()`, and a verified-equals-booted oracle via bootm's
-`fit_image_load()` (U-Boot's own `FUZZ_TEST` mechanism). CI replays the committed seeds only
-(`-runs=0`, no mutation, no raw sanitizer log in public job output) and checks the oracle's test
-hook plus two n-day regressions: CVE-2021-27138 on v2021.01 and CVE-2026-46728 at its fix's parent
-(quiet at the fix and on 2026.07). P2's pinned U-Boot is that same 2026.07 with no patches, so P2
+`fit_image_load()` (U-Boot's own `FUZZ_TEST` mechanism). CI performs no live mutation (`-runs=0`,
+no raw sanitizer log in public job output) and replays committed seeds and fixed regression
+fixtures — checking the oracle's test hook, the committed CVE-2021-27138 fixture (fires on
+v2021.01, rejected on 2026.07), and the deterministic CVE-2026-46728 input generated from
+`replay/p2-signed.fit` at `regress/check_cve_2026_46728.sh:59` and passed to `confirm.sh` (fires
+at its fix's parent, quiet at the fix and on 2026.07). P2's pinned U-Boot is that same 2026.07 with no patches, so P2
 is not affected
 ([`../fuzz/uboot-fit/regressions/CVE-2026-46728-p2-status.md`](../fuzz/uboot-fit/regressions/CVE-2026-46728-p2-status.md));
 recording that in P2's own repo is a P2 follow-up. Usage, the results-stay-local rule, and the

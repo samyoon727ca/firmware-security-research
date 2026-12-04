@@ -50,10 +50,13 @@ in CI.
   - audit the checkout with `sh tools/embargo-guard.sh scan-tree` and never bypass hooks with
     `--no-verify`.
 - **CI boundary:** [`.github/workflows/uboot-fit.yml`](../../.github/workflows/uboot-fit.yml)
-  replays only the committed seeds (`-runs=0`, no mutation) and never runs a fuzzing campaign
-  (`bench.sh` refuses to run when `$CI` or `$GITHUB_ACTIONS` is set). Under CI, neither
-  `ci-replay.sh` nor `regress/check_cve_2026_46728.sh` prints raw libFuzzer/ASan logs, and the
-  workflow never uploads `results/`:
+  replays committed seeds and fixed regression fixtures — including the deterministic
+  CVE-2026-46728 input generated from `replay/p2-signed.fit` at
+  `regress/check_cve_2026_46728.sh:59` and passed to `confirm.sh` — with no live mutation
+  (`-runs=0`), and never runs a fuzzing campaign (`bench.sh` refuses to run when `$CI` or
+  `$GITHUB_ACTIONS` is set). Under CI, neither `ci-replay.sh` nor
+  `regress/check_cve_2026_46728.sh` prints raw libFuzzer/ASan logs, and the workflow never
+  uploads `results/`:
   - For libFuzzer replay passes, missing-file checks, and the v2021.01 regression, `ci-replay.sh`
     keeps raw logs in `results/` and prints only seed/run counts on success or the fuzz-test name
     and exit code on failure; `regress/check_cve_2026_46728.sh` suppresses `confirm.sh` stdout under
@@ -125,7 +128,11 @@ Run the offline self-test first (no network and no U-Boot build required; also c
 bash fuzz/uboot-fit/selftest.sh
 ```
 
-Build both variants and replay the committed seeds (`-runs=0`, never mutates):
+Build both variants and replay the committed seeds and the committed CVE-2021-27138 regression
+fixture (`-runs=0`, no live mutation); the second CI job (`cve-2026-46728`) runs
+`regress/check_cve_2026_46728.sh` (see [Regressions](#regressions)), which deterministically
+generates the CVE-2026-46728 input from `replay/p2-signed.fit`
+(`regress/check_cve_2026_46728.sh:59`) and replays it via `confirm.sh` (`-runs=0`):
 
 ```bash
 fuzz/uboot-fit/ci-replay.sh                                                         # build + replay
@@ -149,18 +156,22 @@ It then runs four passes on the real-crypto build, all with `-runs=0`:
 2. `fuzz_fit_check_format_accept` — aborts unless `fit_check_format()` returns `0`, proving the
    seeds get past the format check into deeper parser code.
 3. `fuzz_fit_config_verify_check` — replays `replay/*.fit` and aborts unless each passes
-   `fit_config_verify()` against `control-dev.dtb` and `fit_image_verify()` on its kernel, unless
-   both tampered copies fail (one kernel payload byte flipped — caught by `fit_image_verify()`,
-   while `fit_config_verify()` covers the hash value rather than `data` — and one kernel hash byte
-   flipped — caught by `fit_config_verify()`), unless a flipped signature byte is rejected on real
-   crypto, and unless the oracle loads the signed kernel and stays quiet (while refusing the
-   flipped payload byte).
+   `fit_check_format()`, `fit_config_verify()` against `control-dev.dtb`, and
+   `fit_image_verify()` on its kernel, unless both tampered copies fail (one kernel payload byte
+   flipped — caught by `fit_image_verify()`, while `fit_config_verify()` covers the hash value
+   rather than `data` — and one kernel hash byte flipped — caught by `fit_config_verify()`), and
+   unless the oracle loads the signed kernel and stays quiet (while refusing the flipped payload
+   byte). It then flips a signature byte, prints the `fit_config_verify()` verdict (`rejected` or
+   `accepted`), and returns `0` (`fit_fuzz_ci.c:144-150`); `ci-replay.sh` checks that printed
+   verdict and fails the run unless real crypto prints `rejected` (`ci-replay.sh:234-235`) and
+   unless the `--crypto-stub` build prints `accepted` (`ci-replay.sh:258-259`).
 4. `fuzz_fit_oracle_hook_check` — must **fail** by aborting at the oracle with the
    `UBOOT_FIT_ORACLE: verified!=booted` marker (artefact saved to `results/oracle-hook-crash-*`).
 
-It then replays the seeds through the `--crypto-stub` build (asserting both stub marks, acceptance
-of a flipped signature byte, and the oracle hook), verifies `confirm.sh` marks `p2-signed.fit`
-`verified` and `minimal.itb` `rejected`, and runs the CVE-2021-27138 regression.
+It then replays the seeds through the `--crypto-stub` build (asserting both stub marks, that
+`fuzz_fit_config_verify_check` prints `accepted` for the flipped signature byte, and that the
+oracle hook fires), verifies `confirm.sh` marks `p2-signed.fit` `verified` and `minimal.itb`
+`rejected`, and runs the CVE-2021-27138 regression.
 
 To replay a single input or directory by hand: the sandbox finds `test.dtb`, and the target reads
 `control-dev.dtb` and `p2-signed.kernel.sha256`, relative to the working directory, so run from the
