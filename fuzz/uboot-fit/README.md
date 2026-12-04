@@ -43,16 +43,30 @@ in CI.
   [`../../docs/disclosure-policy.md`](../../docs/disclosure-policy.md). Stage pre-disclosure notes,
   minimized reproducers, and drafts under the git-ignored `drafts/private/` directory, protected by
   [`../../tools/embargo-guard.sh`](../../tools/embargo-guard.sh):
-  - run `tools/install-hooks.sh` once per clone to install the `pre-commit`, `commit-msg`, and
-    `pre-push` hooks; if an unrelated hook already exists, the installer prints `SKIPPED <hook>`
-    with the integration line to add, leaves that hook untouched, and continues — follow the
-    printed integration instruction for every `SKIPPED` hook (so the hook invokes the guard before
-    exiting and stays executable), then run `sh tools/embargo-guard.sh status` and verify that all
-    three hooks (`pre-commit`, `commit-msg`, `pre-push`) report `installed` and invoke
-    `embargo-guard`;
-  - add embargo regexes to the local, untracked `drafts/private/.embargo-patterns` (never track or
-    copy it);
-  - audit the checkout with `sh tools/embargo-guard.sh scan-tree` and never bypass hooks with
+  - From the repository root, resolve the three hook paths Git actually uses:
+
+    ```sh
+    git rev-parse --git-path hooks/pre-commit
+    git rev-parse --git-path hooks/commit-msg
+    git rev-parse --git-path hooks/pre-push
+    ```
+
+    Save any existing combined hooks before running `tools/install-hooks.sh` once per clone:
+    the installer rewrites wrappers in the common hooks directory that mention `embargo-guard`.
+    The installer and
+    `sh tools/embargo-guard.sh status` both inspect the common Git directory's `hooks/`.
+    If `core.hooksPath` selects another directory, install or integrate the guard at each
+    resolved path there. Preserve existing checks, including any hook the installer marks
+    `SKIPPED`. Before relying on the guard, inspect all three resolved hooks: each must be
+    executable, invoke the installed guard with its hook name and Git's original arguments
+    (`"$@"` in a shell hook), and fail if the guard fails. Recheck after reinstalling hooks.
+  - If an existing pre-push check reads stdin, save Git's complete ref-update stream to a
+    private temporary file (`mktemp`) before either check reads it. Run the guard and the
+    existing check with separate input redirections from that file so each starts at the first
+    ref. Fail the hook if saving the input or either check fails, and remove the file on exit.
+  - Add embargo regexes to the local, untracked `drafts/private/.embargo-patterns` and use
+    `sh tools/embargo-guard.sh status` to confirm the active pattern count. Keep the file private.
+  - Audit the checkout with `sh tools/embargo-guard.sh scan-tree` and never bypass hooks with
     `--no-verify`.
 - **CI boundary:** [`.github/workflows/uboot-fit.yml`](../../.github/workflows/uboot-fit.yml)
   replays committed seeds and fixed regression fixtures — including the deterministic
@@ -62,14 +76,16 @@ in CI.
   `$GITHUB_ACTIONS` is set). Under CI, neither `ci-replay.sh` nor
   `regress/check_cve_2026_46728.sh` prints raw libFuzzer/ASan logs, and the workflow never
   uploads `results/`:
-  - For libFuzzer replay passes (`replay()`), `ci-replay.sh` keeps raw logs in `results/` and
-    prints only libFuzzer's seed-corpus and run-count lines on success (plus a fixed pass summary)
-    or the fuzz-test name and exit code on failure (`ci-replay.sh:193`, `:197`). For the remaining
+  - During replay, CI keeps the raw log in `results/`. A crypto-stub banner mismatch prints
+    the failed banner check. Once the banner check passes, a nonzero sandbox exit prints the
+    test name and exit code. On a zero exit, CI prints any seed-corpus and run-count lines it
+    found, then reports the specific count check if one fails (for example, “libFuzzer did not
+    report its run count”). See `ci-replay.sh:181-205`. For the remaining
     checks — stub-mark and seed-digest verification (`ci-replay.sh:116`, `:137`), missing-file
     checks (`ci-replay.sh:223`), the oracle test hooks (`ci-replay.sh:250`, `:265`), and the public
     CVE-2021-27138 regression (`ci-replay.sh:285`, `:302`, which names the expected outcome, loaded
     node `kernel@1`, and exit code on v2021.01) — `ci-replay.sh` keeps all raw logs in `results/`
-    and prints fixed status messages (or a fixed failure message with the exit code).
+    and prints status messages specific to each check.
     `regress/check_cve_2026_46728.sh` suppresses `confirm.sh` stdout under CI and prints only fixed
     per-build outcome status messages while keeping raw logs in `results/`.
   - **Current `ci-replay.sh` exception:** `ci-replay.sh` currently echoes `confirm.sh`'s summary

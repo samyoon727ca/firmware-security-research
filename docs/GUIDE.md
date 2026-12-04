@@ -217,10 +217,11 @@ Not tested, or only documented:
   judgment ([`disclosure-policy.md`](disclosure-policy.md), roadmap "Working rules").
 - **Fuzz results stay local.** Crashes, corpora, `results/` and the dev signing key are
   git-ignored (`fuzz/uboot-fit/.gitignore`); under CI, `ci-replay.sh` keeps raw libFuzzer/ASan
-  logs in `results/` and prints only libFuzzer's seed/run counts or the failing test name for
-  replay passes (`fuzz/uboot-fit/ci-replay.sh:185`, `:197`) plus fixed status messages for the
-  other checks, though it currently echoes `confirm.sh`'s verdict summary for the two committed
-  seeds (`fuzz/uboot-fit/ci-replay.sh:270`).
+  logs in `results/`. Replay reports a banner mismatch first if one occurs. With the expected
+  banner, a nonzero sandbox exit prints the test name and exit code. A zero exit prints the
+  available seed/run counts, followed by the specific assertion if a count check fails
+  (`fuzz/uboot-fit/ci-replay.sh:181-205`). Other checks print status messages, including
+  `confirm.sh`'s verdict summary for the two committed seeds (`fuzz/uboot-fit/ci-replay.sh:270`).
 - **Pinned and reproducible.** U-Boot is pinned by SHA-256 with a fixed build timestamp so the
   signed seed is byte-identical on every build (`fuzz/uboot-fit/pin.txt`); `ci-replay.sh`
   refuses to replay a build that does not match the pin (`fuzz/uboot-fit/ci-replay.sh:75`).
