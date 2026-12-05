@@ -107,8 +107,10 @@ branch is open and onto `main` otherwise (see the
      needs no external control DTB or digest file — a directory of generic FIT seeds suffices:
 
      ```bash
-     cd build-fuzz
-     UBOOT_SB_FUZZ_TEST=fuzz_fit_check_format ./u-boot -runs=0 /path/to/generic-seeds
+     (
+       cd build-fuzz || exit 1
+       UBOOT_SB_FUZZ_TEST=fuzz_fit_check_format ./u-boot -runs=0 /path/to/generic-seeds
+     )
      ```
 
    - **Full verification + oracle check** (with `fit_config_verify()` and `fit_fuzz_oracle()`):
@@ -132,10 +134,12 @@ branch is open and onto `main` otherwise (see the
      run the smoke replay from `build-fuzz/`, and inspect the output for positive evidence:
 
      ```bash
-     cd build-fuzz
-     UBOOT_SB_FUZZ_TEST=fuzz_fit_check_format \
-       ASAN_OPTIONS=abort_on_error=1:detect_leaks=0 \
-       ./u-boot -runs=0 -detect_leaks=0 /path/to/generic-seeds
+     (
+       cd build-fuzz || exit 1
+       UBOOT_SB_FUZZ_TEST=fuzz_fit_check_format \
+         ASAN_OPTIONS=abort_on_error=1:detect_leaks=0 \
+         ./u-boot -runs=0 -detect_leaks=0 /path/to/generic-seeds
+     )
      ```
 
      Require the replay output to show all of:
