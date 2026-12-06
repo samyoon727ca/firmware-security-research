@@ -12,8 +12,8 @@ boot is the one the key signed (see
 [The verified-equals-booted oracle](#the-verified-equals-booted-oracle)).
 
 **Status:** harness in place (real-crypto and `--crypto-stub` builds, dev-signed seed, CI replay,
-`confirm.sh`, `bench.sh`, and two n-day regressions); fuzzing campaigns run locally and are not run
-in CI.
+`confirm.sh`, `bench.sh`, and two n-day regressions). CI replays fixed inputs. Campaigns are
+local-only.
 
 - **Upstream submission checklist:** [`UPSTREAM.md`](UPSTREAM.md)
 - **CVE-2026-46728 regression & P2 status:** [`regressions/CVE-2026-46728.md`](regressions/CVE-2026-46728.md) · [`regressions/CVE-2026-46728-p2-status.md`](regressions/CVE-2026-46728-p2-status.md)
@@ -142,9 +142,13 @@ target registers with `FUZZ_TEST`), so `fit_fuzz.c` integrates directly into U-B
 infrastructure (see [`UPSTREAM.md`](UPSTREAM.md) for the upstream cleanup: removing P2-specific
 names and comments, and deciding whether to split out the self-contained `fit_check_format()` check
 from the full verification + oracle check that requires a control DTB and expected kernel digest).
-`build.sh` verifies that every line of `fuzz.config` survived `olddefconfig`, that the linked
-`u-boot` defines `LLVMFuzzerTestOneInput`, `__asan_init`, and the targets, and that stub marks
-(`stub.sh`) are present only in `--crypto-stub` builds.
+`build.sh` verifies that every line of the config fragment (`fuzz.config` or the pin's `config:`)
+survived `olddefconfig`, and that the linked `u-boot` defines the FIT target symbols (checked in
+every build). Only in `CONFIG_FUZZ` builds does it also check that `u-boot` defines the libFuzzer
+and ASan symbols (`LLVMFuzzerTestOneInput`, `__asan_init`) and that `arch/sandbox/dts/test.dtb`
+exists — not for the v2021.01 pin, whose `pins/v2021.01.config` does not set `CONFIG_FUZZ`
+(`build.sh:166-174`). It also checks that stub marks (`stub.sh`) are present only in
+`--crypto-stub` builds.
 
 ## Self-test and replay (what CI runs)
 
@@ -206,8 +210,10 @@ build directory and pass absolute paths (`ci-replay.sh` copies both files there,
 `build/replay/` holds the compiled seeds once it has run):
 
 ```bash
-cd fuzz/uboot-fit/build/sandbox
-UBOOT_SB_FUZZ_TEST=fuzz_fit_check_format ./u-boot -runs=0 "$PWD/../replay"
+(
+  cd fuzz/uboot-fit/build/sandbox || exit 1
+  UBOOT_SB_FUZZ_TEST=fuzz_fit_check_format ./u-boot -runs=0 "$PWD/../replay"
+)
 ```
 
 The target reads `p2-signed.kernel.sha256` on the first call (libFuzzer's initial empty input) and
@@ -332,12 +338,14 @@ only into git-ignored `build/corpus/` and `build/results/`:
 
 ```bash
 mkdir -p fuzz/uboot-fit/build/corpus/local fuzz/uboot-fit/build/results
-cd fuzz/uboot-fit/build/stub-sandbox
-UBOOT_SB_FUZZ_TEST=fuzz_fit_check_format \
-  ASAN_OPTIONS=abort_on_error=1:detect_leaks=0 \
-  ./u-boot -fork=1 -ignore_crashes=1 -detect_leaks=0 \
-    -artifact_prefix="$PWD/../results/local-" \
-    "$PWD/../corpus/local" "$PWD/../replay"
+(
+  cd fuzz/uboot-fit/build/stub-sandbox || exit 1
+  UBOOT_SB_FUZZ_TEST=fuzz_fit_check_format \
+    ASAN_OPTIONS=abort_on_error=1:detect_leaks=0 \
+    ./u-boot -fork=1 -ignore_crashes=1 -detect_leaks=0 \
+      -artifact_prefix="$PWD/../results/local-" \
+      "$PWD/../corpus/local" "$PWD/../replay"
+)
 ```
 
 Confirm any saved crash/oracle artefact with `fuzz/uboot-fit/confirm.sh` on the real-crypto build,

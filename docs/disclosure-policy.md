@@ -64,8 +64,7 @@ the guardrail that keeps this work publishable and inside its stated scope.
 
 ## 5. Disclosure obligations (personal)
 
-Sustained security research and any associated income can trigger personal
-disclosure or conflict-of-interest reporting obligations. Before publishing under
-my name or accepting a bounty payout, I check whether the activity or income
-level requires disclosure to my employer or any other body I report to, and I handle
-that first. This is tracked out-of-band, not in this repository.
+Sustained security research and any associated income can trigger disclosure or
+conflict-of-interest reporting obligations. Before publishing or accepting a bounty
+payout, check whether any reporting obligation applies and handle it first. This is
+tracked out-of-band, not in this repository.

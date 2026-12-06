@@ -248,8 +248,8 @@ Not tested, or only documented:
 - **Run 4 (P7.2) in progress**: hypotheses H2 and H4 are not yet tested
   (`research/uas-autonomy/`, roadmap "Next" item 1).
 - **U-Boot FIT fuzz target**: harness is in place (real-crypto and `--crypto-stub` builds, replay,
-  exec/s measured, CVE-2021-27138 and CVE-2026-46728 regressions, upstream checklist); fuzzing
-  campaigns are local and not run in CI (`fuzz/uboot-fit/README.md`, "Crypto-stub build" and
+  exec/s measured, CVE-2021-27138 and CVE-2026-46728 regressions, upstream checklist); CI replays
+  fixed inputs; campaigns are local-only (`fuzz/uboot-fit/README.md`, "Crypto-stub build" and
   "Results stay local"). Older releases such as v2021.01 need a pin glue patch
   (`fuzz/uboot-fit/README.md`, "Notes").
 - **GNSS-spoofing plan (T2)** is written but its SITL run is pending

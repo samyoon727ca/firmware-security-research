@@ -81,7 +81,7 @@ a byte-fuzz). Scope + ranking:
 full sequence: [`track1-uas-run-plan.md`](track1-uas-run-plan.md). Reproduce H1 / target B / H3: the
 *Reproduce* section of each results doc.
 
-**P7.4 — U-Boot FIT fuzz target (harness in place; fuzzing campaign is local and not run in CI):**
+**P7.4 — U-Boot FIT fuzz target (harness in place; CI replays fixed inputs; campaigns are local-only):**
 the pinned v2026.07 sandbox builds with libFuzzer + ASan (real-crypto and opt-in `--crypto-stub`
 variants, with `confirm.sh` for real-crypto verification and local `bench.sh`) and links
 `fit_check_format()`, `fit_config_verify()`, and a verified-equals-booted oracle via bootm's
