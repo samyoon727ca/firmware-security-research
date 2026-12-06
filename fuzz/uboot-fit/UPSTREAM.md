@@ -187,7 +187,10 @@ branch is open and onto `main` otherwise (see the
 
 U-Boot reviews patches on the mailing list **`u-boot@lists.u-boot-project.org`** (plain-text inline
 patches sent via `patman` or `git send-email`; no HTML mail and no GitHub pull requests; see
-`doc/develop/sending_patches.rst`).
+`doc/develop/sending_patches.rst`). The current
+[U-Boot patch submission rules](https://docs.u-boot.org/en/latest/develop/sending_patches.html#general-patch-submission-rules)
+name this address; older trees and guides give `u-boot@lists.denx.de`, so take the address from
+that page (and the `get_maintainer.pl` output below) before sending.
 
 1. **Identify custodians and CCs** using the fresh `"$PATCH_DIR"` generated in Section 3:
 
