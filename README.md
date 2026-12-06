@@ -74,10 +74,12 @@ research/
                                Agent scope + hypotheses, fuzz harnesses (ucdr_fuzz, agent_fuzz,
                                xrce_probe) and a results write-up per campaign
 fuzz/
-  uboot-fit/                   U-Boot FIT parser fuzz target: pinned v2026.07 sandbox built with
-                               libFuzzer + ASan, fit_check_format() harness, fit_config_verify
-                               + verified-equals-booted oracle, CI seed replay
-                               (Phase 0; sources, corpora and results git-ignored)
+  uboot-fit/                   U-Boot FIT parser fuzz target (P7.4): pinned v2026.07 sandbox built
+                               with libFuzzer + ASan (real-crypto and --crypto-stub), fit_check_format()
+                               + fit_config_verify() + verified-equals-booted oracle, CI seed replay,
+                               n-day regressions (CVE-2021-27138, CVE-2026-46728), upstream checklist
+                               (harness in place; CI replays fixed inputs; campaigns are local-only;
+                               sources, corpora and results git-ignored)
 writeups/
   dir-816l-hnap-soapaction-cmdinjection.md  Track 1 case study: patch-diffing rediscovers an
                                n-day unauth HNAP command injection (CVE-2015-2051 class)
@@ -139,11 +141,14 @@ four live Track 1 runs are recorded. Per-deliverable status is in
   4 FAIL / 1 PASS on both), a signing before/after, and a Rust MAVLink v2 signing module
   (P6.2) as the build-side control:
   [`docs/track2/uas-capstone-assessment.md`](docs/track2/uas-capstone-assessment.md).
-- **U-Boot FIT parser fuzz target (P7.4, Phase 0)** — the pinned v2026.07 sandbox builds with
-  libFuzzer + ASan and links a `fit_check_format()` target, then `fit_config_verify()` and a
-  verified-equals-booted oracle on bootm's kernel lookup; CI replays the committed seeds and two
-  n-day regressions (the oracle fires on CVE-2021-27138 and CVE-2026-46728 before their fixes; P2's
-  pinned 2026.07 is not affected by CVE-2026-46728), no campaign yet:
+- **U-Boot FIT parser fuzz target (P7.4)** — harness in place; CI replays fixed inputs;
+  campaigns are local-only. The pinned v2026.07 sandbox builds with libFuzzer + ASan
+  (real-crypto and opt-in `--crypto-stub` variants, with `confirm.sh` and local `bench.sh`) and
+  links `fit_check_format()`, `fit_config_verify()`, and a verified-equals-booted oracle on
+  bootm's kernel lookup; CI replays the committed seeds and two n-day regressions (the oracle
+  fires on CVE-2021-27138 and CVE-2026-46728 before their fixes; P2's pinned 2026.07 is not
+  affected by CVE-2026-46728);
+  upstream submission checklist in [`UPSTREAM.md`](fuzz/uboot-fit/UPSTREAM.md):
   [`fuzz/uboot-fit/`](fuzz/uboot-fit/README.md).
 - **Track 1 — three router runs, method proven end-to-end (each finding deduped as an n-day):**
   - **Run 1 — DIR-816L Rev B (D-Link, RTL819x MIPS-BE):** funnel exercised end-to-end

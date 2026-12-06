@@ -1,7 +1,7 @@
 # Coverage-gap notice: CVE-2024-45890 also affects DrayTek Vigor300B (`mainfunction.cgi` `download_ovpn` OS command injection)
 
 **To:** DrayTek PSIRT (and, for the affected-product record, the CVE's assigning CNA)
-**Researcher:** Samuel Yoon (contact: samyoon727ca@gmail.com)
+**Researcher:** Samuel Yoon (contact: address redacted)
 **Existing CVE:** **CVE-2024-45890** — `cgi-bin/mainfunction.cgi` `action=download_ovpn`, post-authentication OS command injection (published 2024-11-04, assigned on DrayTek Vigor3900)
 **Vulnerability type:** OS command injection via incomplete-blocklist sanitizer bypass (CWE-78; contributing CWE-184)
 
