@@ -65,8 +65,8 @@ check() { # label, pin, build dir, fires|quiet
   if ! in_ci; then echo "$out"; fi
   mapfile -t v < <(grep -E '^(crash|timeout|verified|rejected) ' <<< "$out")
   # (A verdict from the sandbox console ends in \r, so no pattern reaches past its text.)
-  [[ ${#v[@]} == 2 && ${v[0]} == "verified "*"; bootm loads the signed kernel"* ]] \
-    || die "$label: the signed seed did not verify and boot its kernel, so this build proves nothing"
+  [[ ${#v[@]} == 2 && ${v[0]} == "verified "*"; bootm loads the signed kernel, fdt and ramdisk"* ]] \
+    || die "$label: the signed seed did not verify and boot its signed images, so this build proves nothing"
   if [[ $expect == fires ]]; then
     # The oracle's own signal: confirm.sh adds it only for the UBOOT_FIT_ORACLE marker line.
     [[ ${v[1]} == "crash "*", oracle: verified!=booted;"* ]] \

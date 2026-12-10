@@ -167,7 +167,8 @@ ulimit -n "$(ulimit -Hn)" 2>/dev/null || true
 fuzz=0; grep -qx 'CONFIG_FUZZ=y' "$CFG" && fuzz=1
 syms=$(nm "$B/u-boot")
 for sym in fuzz_fit_check_format fuzz_fit_check_format_accept fuzz_fit_config_verify_check \
-           fuzz_fit_oracle_hook_check fit_check_format fit_config_verify fit_image_load fuzz_fit_confirm \
+           fuzz_fit_oracle_hook_check fuzz_fit_oracle_hook_fdt_check fuzz_fit_oracle_hook_ramdisk_check \
+           fit_check_format fit_config_verify fit_image_load fuzz_fit_confirm \
            $( (( fuzz )) && echo LLVMFuzzerTestOneInput __asan_init); do
   grep -qE "[[:space:]]$sym\$" <<< "$syms" || die "u-boot does not define $sym"
 done

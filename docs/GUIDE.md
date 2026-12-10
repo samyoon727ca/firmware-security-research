@@ -71,8 +71,8 @@ Three side pipelines sit next to the funnel:
   checks its SHA-256 and fails closed (`fuzz/uboot-fit/build.sh:89`), then builds the U-Boot
   sandbox with libFuzzer + ASan (AddressSanitizer) and links `fit_fuzz.c`. The target runs
   `fit_check_format()`, then `fit_config_verify()`, then a "verified-equals-booted" oracle that
-  aborts with a marker line if bootm would load a kernel other than the signed one
-  (`fuzz/uboot-fit/fit_fuzz.c:216`). `ci-replay.sh` replays the committed seeds. Because real
+  aborts with a marker line if bootm would load a kernel, fdt, or ramdisk other than the signed
+  ones (`fuzz/uboot-fit/fit_fuzz.c:291`). `ci-replay.sh` replays the committed seeds. Because real
   RSA on every input slows fuzzing, `build.sh --crypto-stub` builds a second, opt-in variant in
   its own tree whose RSA check only compares the signed-region digest
   (`fuzz/uboot-fit/crypto-stub.patch`); a stub binary carries a symbol and a startup banner
