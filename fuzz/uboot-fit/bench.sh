@@ -43,7 +43,7 @@ for v in real stub; do
   B=$OUT/sandbox want=0; [[ $v == real ]] || B=$OUT/stub-sandbox want=2
   marks=$(stub_marks "$B/u-boot")
   (( marks == want )) || die "$B/u-boot carries $marks crypto-stub mark(s), want $want for the $v variant"
-  cp "$HERE"/replay/{control-dev.dtb,p2-signed.kernel.sha256} "$B/"
+  cp "$HERE"/replay/{control-dev.dtb,p2-signed.{kernel,fdt,ramdisk}.sha256} "$B/"
   C=$OUT/corpus/bench-$v log=$RES/bench-$v.log rc=0
   rm -rf "$C" && mkdir -p "$C"
   echo "fuzzing the $v variant ($B/u-boot) for ${SECS}s ..."

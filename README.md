@@ -145,7 +145,7 @@ four live Track 1 runs are recorded. Per-deliverable status is in
   campaigns are local-only. The pinned v2026.07 sandbox builds with libFuzzer + ASan
   (real-crypto and opt-in `--crypto-stub` variants, with `confirm.sh` and local `bench.sh`) and
   links `fit_check_format()`, `fit_config_verify()`, and a verified-equals-booted oracle on
-  bootm's kernel lookup; CI replays the committed seeds and two n-day regressions (the oracle
+  bootm's kernel, fdt, and ramdisk lookups; CI replays the committed seeds and two n-day regressions (the oracle
   fires on CVE-2021-27138 and CVE-2026-46728 before their fixes; P2's pinned 2026.07 is not
   affected by CVE-2026-46728);
   upstream submission checklist in [`UPSTREAM.md`](fuzz/uboot-fit/UPSTREAM.md):

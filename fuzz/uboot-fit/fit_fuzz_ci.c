@@ -60,28 +60,36 @@ static int fit_fuzz_image_verify(const void *fit, int noffset)
 	return ret;
 }
 
+static const char * const fit_fuzz_props[FIT_FUZZ_IMG_COUNT] = {
+	[FIT_FUZZ_IMG_KERNEL] = FIT_KERNEL_PROP,
+	[FIT_FUZZ_IMG_FDT] = FIT_FDT_PROP,
+	[FIT_FUZZ_IMG_RAMDISK] = FIT_RAMDISK_PROP,
+};
+
 /*
  * Seed check for the signed seeds (the *.fit files in replay/), not a fuzz
  * target: the process aborts unless the input
  *  1. passes fit_check_format() and fit_config_verify() against the dev key,
- *     and its kernel passes fit_image_verify() (its sha256 hash node). The
- *     fuzz target's oracle then runs on it, and bootm's lookup must load a
- *     kernel that matches the signed digest (the oracle ran and stayed quiet);
- *  2. with one byte of the kernel payload flipped, is rejected. The config
+ *     and its kernel, fdt and ramdisk each pass fit_image_verify() (their
+ *     sha256 hash nodes). The fuzz target's oracle then runs on it, and
+ *     bootm's lookups must load all three matching the signed digests (the
+ *     oracle ran and stayed quiet);
+ *  2. with one byte of each image's payload flipped, is rejected. The config
  *     signature leaves out the "data" property (it covers each image's hash
  *     value instead), so the flip still passes fit_config_verify() and is
- *     caught by fit_image_verify(), as in fit_image_load(). Both results
- *     are asserted, and so is that the oracle sees bootm refuse it: verified
- *     but not booted is counted, not reported;
- *  3. with one byte of the kernel's hash value flipped, fails
+ *     caught by fit_image_verify(), as in fit_image_load(). Both results are
+ *     asserted, and so is that the oracle sees bootm refuse it: verified but
+ *     not booted is counted, not reported;
+ *  3. with one byte of each image's hash value flipped, fails
  *     fit_config_verify() itself.
  */
 static int fuzz_fit_config_verify_check(const uint8_t *data, size_t size)
 {
+	int nodes[FIT_FUZZ_IMG_COUNT];
 	const void *payload;
 	const u8 *value;
 	size_t off, len;
-	int kernel, hash, ret, vlen;
+	int conf, hash, ret, vlen, i;
 
 	if (!size)
 		return 0;
@@ -93,77 +101,85 @@ static int fuzz_fit_config_verify_check(const uint8_t *data, size_t size)
 	ret = fit_fuzz_config_verify(fit_fuzz_buf);
 	if (ret)
 		fit_fuzz_fail("fit_config_verify() rejected the seed", ret);
-	kernel = fit_conf_get_prop_node(fit_fuzz_buf,
-					fit_conf_get_node(fit_fuzz_buf, NULL),
-					FIT_KERNEL_PROP, IH_PHASE_NONE);
-	if (kernel < 0)
-		fit_fuzz_fail("no kernel in the default configuration", kernel);
-	if (!fit_fuzz_image_verify(fit_fuzz_buf, kernel))
-		fit_fuzz_fail("fit_image_verify() rejected the kernel", 0);
-	ret = fit_fuzz_oracle(fit_fuzz_buf, fit_fuzz_signed_digest());
+	conf = fit_conf_get_node(fit_fuzz_buf, NULL);
+	if (conf < 0)
+		fit_fuzz_fail("no default configuration", conf);
+	for (i = 0; i < FIT_FUZZ_IMG_COUNT; i++) {
+		nodes[i] = fit_conf_get_prop_node(fit_fuzz_buf, conf,
+						  fit_fuzz_props[i],
+						  IH_PHASE_NONE);
+		if (nodes[i] < 0)
+			fit_fuzz_fail("missing image in the default configuration",
+				      nodes[i]);
+		if (!fit_fuzz_image_verify(fit_fuzz_buf, nodes[i]))
+			fit_fuzz_fail("fit_image_verify() rejected a signed image", i);
+	}
+	ret = fit_fuzz_oracle(fit_fuzz_buf, fit_fuzz_signed_digests());
 	if (ret)
-		fit_fuzz_fail("bootm's lookup did not load the seed's kernel", ret);
+		fit_fuzz_fail("bootm's lookup did not load the seed's signed images", ret);
 
-	/* 2. One byte in the middle of the kernel payload. */
-	ret = fit_image_get_data(fit_fuzz_buf, kernel, &payload, &len);
-	if (ret || !len || (const u8 *)payload < fit_fuzz_buf ||
-	    (const u8 *)payload + len > fit_fuzz_buf + size)
-		fit_fuzz_fail("kernel payload is not inside the FIT", ret);
-	off = (const u8 *)payload - fit_fuzz_buf + len / 2;
-	fit_fuzz_buf[off] ^= 0x01;
-	ret = fit_fuzz_config_verify(fit_fuzz_buf);
-	if (ret)
-		fit_fuzz_fail("fit_config_verify() now covers the payload; update this check",
-			      ret);
-	if (fit_fuzz_image_verify(fit_fuzz_buf, kernel))
-		fit_fuzz_fail("fit_image_verify() accepted a flipped kernel byte", 1);
-	ret = fit_fuzz_oracle(fit_fuzz_buf, fit_fuzz_signed_digest());
-	if (ret >= 0)
-		fit_fuzz_fail("bootm's lookup loaded a flipped kernel byte", ret);
-	fit_fuzz_buf[off] ^= 0x01;
+	for (i = 0; i < FIT_FUZZ_IMG_COUNT; i++) {
+		/* 2. One byte in the middle of the image payload. */
+		ret = fit_image_get_data(fit_fuzz_buf, nodes[i], &payload, &len);
+		if (ret || !len || (const u8 *)payload < fit_fuzz_buf ||
+		    (const u8 *)payload + len > fit_fuzz_buf + size)
+			fit_fuzz_fail("image payload is not inside the FIT", ret);
+		off = (const u8 *)payload - fit_fuzz_buf + len / 2;
+		fit_fuzz_buf[off] ^= 0x01;
+		ret = fit_fuzz_config_verify(fit_fuzz_buf);
+		if (ret)
+			fit_fuzz_fail("fit_config_verify() now covers the payload; update this check",
+				      ret);
+		if (fit_fuzz_image_verify(fit_fuzz_buf, nodes[i]))
+			fit_fuzz_fail("fit_image_verify() accepted a flipped payload byte", i);
+		ret = fit_fuzz_oracle(fit_fuzz_buf, fit_fuzz_signed_digests());
+		if (ret >= 0)
+			fit_fuzz_fail("bootm's lookup loaded a flipped payload byte", ret);
+		fit_fuzz_buf[off] ^= 0x01;
 
-	/* 3. One byte of the kernel's signed hash value. */
-	hash = fdt_subnode_offset(fit_fuzz_buf, kernel, FIT_HASH_NODENAME);
-	value = hash < 0 ? NULL : fdt_getprop(fit_fuzz_buf, hash,
-					      FIT_VALUE_PROP, &vlen);
-	if (!value || vlen <= 0)
-		fit_fuzz_fail("kernel has no hash value", hash);
-	off = value - fit_fuzz_buf;
-	fit_fuzz_buf[off] ^= 0x01;
-	if (!fit_fuzz_config_verify(fit_fuzz_buf))
-		fit_fuzz_fail("fit_config_verify() accepted a flipped hash value", 0);
-	fit_fuzz_buf[off] ^= 0x01;
+		/* 3. One byte of the image's signed hash value. */
+		hash = fdt_subnode_offset(fit_fuzz_buf, nodes[i], FIT_HASH_NODENAME);
+		value = hash < 0 ? NULL : fdt_getprop(fit_fuzz_buf, hash,
+						      FIT_VALUE_PROP, &vlen);
+		if (!value || vlen <= 0)
+			fit_fuzz_fail("image has no hash value", hash);
+		off = value - fit_fuzz_buf;
+		fit_fuzz_buf[off] ^= 0x01;
+		if (!fit_fuzz_config_verify(fit_fuzz_buf))
+			fit_fuzz_fail("fit_config_verify() accepted a flipped hash value", i);
+		fit_fuzz_buf[off] ^= 0x01;
+	}
 
 	/* One signature byte: real RSA must reject it, the stub accept it. A pass leaves a line open. */
-	ret = fdt_subnode_offset(fit_fuzz_buf, fit_conf_get_node(fit_fuzz_buf, NULL),
-				 FIT_SIG_NODENAME);
+	ret = fdt_subnode_offset(fit_fuzz_buf, conf, FIT_SIG_NODENAME);
 	value = ret < 0 ? NULL : fdt_getprop(fit_fuzz_buf, ret, FIT_VALUE_PROP, &vlen);
 	if (!value || vlen <= 0)
 		fit_fuzz_fail("default configuration has no signature value", ret);
 	fit_fuzz_buf[value - fit_fuzz_buf + vlen / 2] ^= 0x01;
 	printf("\nfit_fuzz: signature byte flipped: %s by fit_config_verify()\n",
 	       fit_fuzz_config_verify(fit_fuzz_buf) ? "rejected" : "accepted");
-	printf("fit_fuzz: %zu-byte signed seed verifies; kernel tampering rejected\n",
+	printf("fit_fuzz: %zu-byte signed seed verifies; kernel, fdt and ramdisk tampering rejected\n",
 	       size);
-	printf("fit_fuzz: oracle: bootm loads the signed kernel; quiet on the seed\n");
+	printf("fit_fuzz: oracle: bootm loads the signed kernel, fdt and ramdisk; quiet on the seed\n");
 
 	return 0;
 }
 FUZZ_TEST(fuzz_fit_config_verify_check, 0);
 
 /*
- * Oracle test hook for ci-replay.sh, not a fuzz target: the fuzz target's
- * path on a signed seed (format check, fit_config_verify(), then the oracle),
- * but with one bit of the expected digest flipped. bootm's lookup loads the
- * signed kernel as usual, which no longer matches, so the oracle must fire
- * (marker line, abort) on 2026.07 with no bypass input. Reaching this test is
- * the explicit test flag: the swapped digest exists only here, the fuzz
- * target always passes the one read from FIT_FUZZ_KERNEL_SHA256, and this
- * test runs only when named, UBOOT_SB_FUZZ_TEST=fuzz_fit_oracle_hook_check.
+ * Oracle test hooks for ci-replay.sh, not fuzz targets: the fuzz target's path
+ * on a signed seed (format check, fit_config_verify(), then the oracle), but
+ * with one bit of one expected image digest flipped (kernel, fdt or ramdisk).
+ * bootm's lookup loads the signed image as usual, which no longer matches, so
+ * the oracle must fire (marker line, abort) on 2026.07 with no bypass input.
+ * Reaching these tests is the explicit test flag: the swapped digest exists
+ * only here, the fuzz target always passes the digests read from
+ * FIT_FUZZ_{KERNEL,FDT,RAMDISK}_SHA256, and each hook runs only when named.
  */
-static int fuzz_fit_oracle_hook_check(const uint8_t *data, size_t size)
+static int fit_fuzz_oracle_hook(const uint8_t *data, size_t size,
+				enum fit_fuzz_img_id id)
 {
-	u8 want[SHA256_SUM_LEN];
+	struct fit_fuzz_digests want;
 	int ret;
 
 	if (!size)
@@ -176,15 +192,33 @@ static int fuzz_fit_oracle_hook_check(const uint8_t *data, size_t size)
 	ret = fit_fuzz_config_verify(fit_fuzz_buf);
 	if (ret)
 		fit_fuzz_fail("fit_config_verify() rejected the seed", ret);
-	memcpy(want, fit_fuzz_signed_digest(), sizeof(want));
-	want[0] ^= 0x01;
-	printf("\nfit_fuzz: oracle test hook: expected digest swapped, so the oracle must fire; a hit here is not a finding\n");
-	ret = fit_fuzz_oracle(fit_fuzz_buf, want);
+	want = *fit_fuzz_signed_digests();
+	want.sha256[id][0] ^= 0x01;
+	printf("\nfit_fuzz: oracle test hook: expected %s digest swapped, so the oracle must fire; a hit here is not a finding\n",
+	       fit_fuzz_imgs[id].name);
+	ret = fit_fuzz_oracle(fit_fuzz_buf, &want);
 	fit_fuzz_fail("oracle test hook: the oracle did not fire", ret);
 
 	return 0;
 }
+
+static int fuzz_fit_oracle_hook_check(const uint8_t *data, size_t size)
+{
+	return fit_fuzz_oracle_hook(data, size, FIT_FUZZ_IMG_KERNEL);
+}
 FUZZ_TEST(fuzz_fit_oracle_hook_check, 0);
+
+static int fuzz_fit_oracle_hook_fdt_check(const uint8_t *data, size_t size)
+{
+	return fit_fuzz_oracle_hook(data, size, FIT_FUZZ_IMG_FDT);
+}
+FUZZ_TEST(fuzz_fit_oracle_hook_fdt_check, 0);
+
+static int fuzz_fit_oracle_hook_ramdisk_check(const uint8_t *data, size_t size)
+{
+	return fit_fuzz_oracle_hook(data, size, FIT_FUZZ_IMG_RAMDISK);
+}
+FUZZ_TEST(fuzz_fit_oracle_hook_ramdisk_check, 0);
 
 /*
  * Verdict for confirm.sh, not a fuzz target: the fuzz target's path on one
@@ -193,7 +227,7 @@ FUZZ_TEST(fuzz_fit_oracle_hook_check, 0);
  */
 static int fuzz_fit_confirm(const uint8_t *data, size_t size)
 {
-	const u8 *want = fit_fuzz_signed_digest();
+	const struct fit_fuzz_digests *want = fit_fuzz_signed_digests();
 	const char *step = "fit_check_format()";
 	int ret;
 
@@ -212,7 +246,7 @@ static int fuzz_fit_confirm(const uint8_t *data, size_t size)
 	}
 	ret = fit_fuzz_oracle(fit_fuzz_buf, want);
 	printf("\nfit_fuzz: confirm: verified by fit_config_verify(); bootm %s\n",
-	       ret ? "would not load the kernel" : "loads the signed kernel");
+	       ret ? "would not load all signed images" : "loads the signed kernel, fdt and ramdisk");
 
 	return 0;
 }

@@ -18,24 +18,25 @@
 # mkimage (and must list cleanly with mkimage -l, so the seed is known to be a
 # valid FIT); each *.fit is a signed seed from make_seed.sh, replayed as is.
 # control-dev.dtb is the control devicetree holding the dev key, and
-# p2-signed.kernel.sha256 the digest of the kernel it signed: both are copied
-# into the run directory, where the target reads them, and are not seeds; nor
-# is any other *.sha256 or *.md. The digest must match the kernel that the
-# tree's dumpimage extracts from p2-signed.fit. Before they are copied into the
-# real build's run directory, the target is started there without them and must
-# abort naming each one. Every seed must be a FIT that fit_check_format()
-# accepts: after the fuzz target itself, the seeds are replayed through
-# fuzz_fit_check_format_accept, which aborts on a rejected input, so a seed
-# that only reaches the first error branch fails. The signed seeds then go
-# through fuzz_fit_config_verify_check, which aborts unless each
-# one verifies against control-dev.dtb and the same FIT with a kernel byte
-# flipped does not, and unless the verified-equals-booted oracle loads the
-# signed kernel through bootm's lookup and stays quiet. Last,
-# fuzz_fit_oracle_hook_check runs the oracle with its expected digest swapped
-# (a test-only hook): it must fire, i.e. abort with the UBOOT_FIT_ORACLE marker.
+# p2-signed.{kernel,fdt,ramdisk}.sha256 the digests of the payloads it signed:
+# all four are copied into the run directory, where the target reads them, and
+# are not seeds; nor is any other *.sha256 or *.md. Each digest must match the
+# payload that the tree's dumpimage extracts from p2-signed.fit. Before they
+# are copied into the real build's run directory, the target is started there
+# without them and must abort naming each one. Every seed must be a FIT that
+# fit_check_format() accepts: after the fuzz target itself, the seeds are
+# replayed through fuzz_fit_check_format_accept, which aborts on a rejected
+# input, so a seed that only reaches the first error branch fails. The signed
+# seeds then go through fuzz_fit_config_verify_check, which aborts unless each
+# one verifies against control-dev.dtb and the same FIT with a kernel, fdt or
+# ramdisk byte flipped does not, and unless the verified-equals-booted oracle
+# loads all three signed images through bootm's lookups and stays quiet. Last,
+# fuzz_fit_oracle_hook{,_fdt,_ramdisk}_check run the oracle with each expected
+# digest swapped in turn (test-only hooks): each must fire, i.e. abort with the
+# UBOOT_FIT_ORACLE marker.
 # <out>/stub-sandbox (same pin; both stub.sh marks, the real build neither, in binary or log) then
 # replays the seeds through the target, the accept check, the signed seed check (a flipped signature
-# byte must pass) and the oracle hook; confirm.sh must call the signed seed verified, minimal.itb rejected.
+# byte must pass) and the oracle hooks; confirm.sh must call the signed seed verified, minimal.itb rejected.
 # Then regress/cve-2021-27138.fit (a public n-day) must not fire on the pin (confirm.sh: rejected by fit_check_format()),
 # and must fire on v2021.01 (pins/v2021.01.txt, built into <out>/v2021.01).
 #
@@ -118,23 +119,30 @@ echo "real-crypto build: no crypto-stub symbol or banner; stub build: both"
 # --- Seeds ----------------------------------------------------------------------
 R=$OUT/replay
 S=$OUT/signed
-K=$OUT/signed-kernel
+K=$OUT/signed-images
 rm -rf "$R" "$S" "$K" && mkdir -p "$R" "$S" "$K"
 [[ -f $HERE/replay/control-dev.dtb ]] || die "no replay/control-dev.dtb (run make_seed.sh)"
-[[ -f $HERE/replay/p2-signed.kernel.sha256 ]] || die "no replay/p2-signed.kernel.sha256 (run make_seed.sh)"
+for img in kernel fdt ramdisk; do
+  [[ -f $HERE/replay/p2-signed.$img.sha256 ]] || die "no replay/p2-signed.$img.sha256 (run make_seed.sh)"
+done
 [[ -f $HERE/replay/p2-signed.fit ]] || die "no replay/p2-signed.fit (run make_seed.sh)"
-cp "$HERE"/replay/{control-dev.dtb,p2-signed.kernel.sha256} "$OUT/stub-sandbox/"
-# The oracle's expected digest must be the kernel payload inside the signed
-# seed: a regenerated seed without its digest (or the reverse) would otherwise
-# read as an oracle hit. Image 0 is the kernel in seeds/cc.its; dumpimage says
-# which image it extracted, and writes its data as stored (still gzip).
-"$B/tools/dumpimage" -T flat_dt -p 0 -o "$K/kernel" "$HERE/replay/p2-signed.fit" > "$K/dumpimage.txt" \
-  || die "dumpimage could not extract image 0 from replay/p2-signed.fit"
-grep -qE '^ *Image 0 \(kernel\)$' "$K/dumpimage.txt" \
-  || die "image 0 of replay/p2-signed.fit is not the kernel"
-[[ $(sha256_of "$K/kernel") == "$(< "$HERE/replay/p2-signed.kernel.sha256")" ]] \
-  || die "replay/p2-signed.kernel.sha256 does not match the kernel in replay/p2-signed.fit (run make_seed.sh and commit all four replay/ files)"
-echo "replay/p2-signed.kernel.sha256 matches the kernel payload in replay/p2-signed.fit"
+cp "$HERE"/replay/{control-dev.dtb,p2-signed.{kernel,fdt,ramdisk}.sha256} "$OUT/stub-sandbox/"
+# The oracle's expected digests must match the payloads inside the signed
+# seed: a regenerated seed without its digests (or the reverse) would otherwise
+# read as an oracle hit. Images 0, 1, 2 are kernel, fdt, ramdisk in
+# seeds/cc.its; dumpimage says which image it extracted, and writes its data as
+# stored.
+imgs=(kernel fdt ramdisk)
+for i in 0 1 2; do
+  img=${imgs[$i]}
+  "$B/tools/dumpimage" -T flat_dt -p "$i" -o "$K/$img" "$HERE/replay/p2-signed.fit" > "$K/dumpimage-$img.txt" \
+    || die "dumpimage could not extract image $i from replay/p2-signed.fit"
+  grep -qE "^ *Image $i \($img\)$" "$K/dumpimage-$img.txt" \
+    || die "image $i of replay/p2-signed.fit is not $img"
+  [[ $(sha256_of "$K/$img") == "$(< "$HERE/replay/p2-signed.$img.sha256")" ]] \
+    || die "replay/p2-signed.$img.sha256 does not match $img in replay/p2-signed.fit (run make_seed.sh and commit all six replay/ files)"
+done
+echo "replay/p2-signed.{kernel,fdt,ramdisk}.sha256 match the payloads in replay/p2-signed.fit"
 epoch=$(sed -n 's/^source_date_epoch //p' "$B/toolchain.txt")
 shopt -s nullglob
 for f in "$HERE"/replay/*; do
@@ -163,18 +171,25 @@ signed=("$S"/*)
 # the fuzzing-engine device) relative to the working directory, hence the cd.
 # Logs and artefacts from a failing seed go to <out>/results/, which stays local.
 mkdir -p "$OUT/results"
+# Pass -detect_leaks=0 only when ASAN_OPTIONS is unset/empty (so our default
+# disables LeakSanitizer). If the caller sets ASAN_OPTIONS (for example with
+# detect_leaks=1 to look for leaks), leave libFuzzer's own leak check enabled.
+leak_flag=()
+if [[ -z ${ASAN_OPTIONS:-} ]]; then
+  leak_flag=(-detect_leaks=0)
+fi
 L=  # log and artefact name prefix: "stub-" while $B is the stub build
 run() { # fuzz test, seed dir, artefact name prefix: run every seed through it once, with -runs=0
   local log=$OUT/results/$L$1.log rc
-  # -detect_leaks=0: LeakSanitizer is off here (ASAN_OPTIONS), so libFuzzer's
-  # own leak check cannot report anything. It would only run an input a second
-  # time when that input allocated more than it freed, as the first one through
-  # the oracle does (sandbox address-map tags, made once per pointer), and the
-  # run count below would read that second run as a mutation.
+  # With default ASAN_OPTIONS, LeakSanitizer is off, so leak_flag carries
+  # -detect_leaks=0: otherwise libFuzzer's own leak check cannot report
+  # anything and would only run an input a second time when it allocated more
+  # than it freed (sandbox address-map tags, made once per pointer), tripping
+  # the strict run count below.
   set +e
   ( cd "$B" && UBOOT_SB_FUZZ_TEST=$1 \
       ASAN_OPTIONS=${ASAN_OPTIONS:-abort_on_error=1:detect_leaks=0} \
-      ./u-boot -runs=0 -detect_leaks=0 -artifact_prefix="$OUT/results/$L$3" "$2" ) > "$log" 2>&1
+      ./u-boot -runs=0 ${leak_flag[@]+"${leak_flag[@]}"} -artifact_prefix="$OUT/results/$L$3" "$2" ) > "$log" 2>&1
   rc=$?
   set -e
   # The stub announces itself at startup; the real-crypto build never may.
@@ -186,7 +201,7 @@ run() { # fuzz test, seed dir, artefact name prefix: run every seed through it o
   return "$rc"
 }
 replay() { # fuzz test, seed dir, seed count: run every seed through it once; none may fail
-  local name=$L$1 dir=$2 n=$3 log=$OUT/results/$L$1.log rc=0 runs
+  local name=$L$1 dir=$2 n=$3 log=$OUT/results/$L$1.log rc=0 runs inited
   run "$1" "$dir" "" || rc=$?
   if (( rc != 0 )); then
     if in_ci; then
@@ -200,9 +215,18 @@ replay() { # fuzz test, seed dir, seed count: run every seed through it once; no
     || die "$name: libFuzzer did not load all $n seed(s)"
   # With -runs=0 libFuzzer executes an empty input plus each seed, then stops;
   # any more executions would mean it mutated, which this job must never do.
+  # When the caller set ASAN_OPTIONS (so -detect_leaks=0 is omitted), libFuzzer
+  # may re-run a seed during corpus init for its leak check; checking that
+  # INITED == Done still proves zero mutations ran after loading the seeds.
   runs=$(sed -n 's/^Done \([0-9][0-9]*\) runs .*/\1/p' "$log")
   [[ -n $runs ]] || die "$name: libFuzzer did not report its run count"
-  (( runs <= n + 1 )) || die "$name: libFuzzer ran $runs inputs for $n seed(s): it mutated"
+  if (( ${#leak_flag[@]} )); then
+    (( runs <= n + 1 )) || die "$name: libFuzzer ran $runs inputs for $n seed(s): it mutated"
+  else
+    inited=$(sed -n 's/^#\([0-9][0-9]*\)[[:space:]]*INITED[[:space:]].*/\1/p' "$log" | tail -n 1)
+    [[ -n $inited && $inited == "$runs" ]] \
+      || die "$name: libFuzzer ran $runs inputs after INITED=${inited:-missing} for $n seed(s): it mutated"
+  fi
 }
 # Started from a directory without its run files (as a campaign started from
 # anywhere but the run directory is), the target must abort and name the file it
@@ -212,57 +236,61 @@ missing() { # file the target must name
   local log=$OUT/results/missing-$1.log rc=0
   ( cd "$B" && UBOOT_SB_FUZZ_TEST=fuzz_fit_check_format \
       ASAN_OPTIONS=${ASAN_OPTIONS:-abort_on_error=1:detect_leaks=0} \
-      ./u-boot -runs=0 -detect_leaks=0 -artifact_prefix="$OUT/results/missing-" "$R" ) > "$log" 2>&1 || rc=$?
+      ./u-boot -runs=0 ${leak_flag[@]+"${leak_flag[@]}"} -artifact_prefix="$OUT/results/missing-" "$R" ) > "$log" 2>&1 || rc=$?
   (( rc != 0 )) && grep -qF "fit_fuzz: no valid $1 in the working directory; copy fuzz/uboot-fit/replay/$1 there" "$log" \
     || die "fuzz_fit_check_format without $1: exit $rc, but no abort naming it; full log kept locally in results/"
   cp "$HERE/replay/$1" "$B/$1"
 }
-rm -f "$B/p2-signed.kernel.sha256" "$B/control-dev.dtb"
+rm -f "$B/p2-signed.kernel.sha256" "$B/p2-signed.fdt.sha256" "$B/p2-signed.ramdisk.sha256" "$B/control-dev.dtb"
 missing p2-signed.kernel.sha256
+missing p2-signed.fdt.sha256
+missing p2-signed.ramdisk.sha256
 missing control-dev.dtb
 echo "fuzz_fit_check_format without its run files: aborts naming each one and its replay/ source"
 replay fuzz_fit_check_format "$R" ${#seeds[@]}          # the fuzz target: no crash on any seed
 replay fuzz_fit_check_format_accept "$R" ${#seeds[@]}   # the seeds pass fit_check_format() in this build
 echo "replayed ${#seeds[@]} seed(s) through fuzz_fit_check_format: no crash, all accepted"
-# The signed seeds verify against control-dev.dtb; a flipped kernel byte is rejected.
+# The signed seeds verify against control-dev.dtb; flipped kernel/fdt/ramdisk bytes are rejected.
 replay fuzz_fit_config_verify_check "$S" ${#signed[@]}
 log=$OUT/results/fuzz_fit_config_verify_check.log
-ok=$(grep -c '^fit_fuzz: [0-9]*-byte signed seed verifies; kernel tampering rejected' "$log" || true)
+ok=$(grep -c '^fit_fuzz: [0-9]*-byte signed seed verifies; kernel, fdt and ramdisk tampering rejected' "$log" || true)
 (( ok >= ${#signed[@]} )) || die "fuzz_fit_config_verify_check: only $ok of ${#signed[@]} signed seed(s) reported a pass"
-ok=$(grep -c '^fit_fuzz: oracle: bootm loads the signed kernel; quiet on the seed' "$log" || true)
+ok=$(grep -c '^fit_fuzz: oracle: bootm loads the signed kernel, fdt and ramdisk; quiet on the seed' "$log" || true)
 (( ok >= ${#signed[@]} )) || die "fuzz_fit_config_verify_check: the oracle passed on only $ok of ${#signed[@]} signed seed(s)"
 (( $(grep -c '^fit_fuzz: signature byte flipped: rejected' "$log" || true) >= ${#signed[@]} )) \
   || die "fuzz_fit_config_verify_check: real crypto accepted a flipped signature byte"
 echo "${#signed[@]} signed seed(s) verify against control-dev.dtb; tampered copies rejected; oracle quiet"
 
-# The oracle test hook must fire: the run aborts at the oracle, with the marker,
-# on the first signed seed. Its artefact (a committed seed, not a finding) is
-# saved as results/oracle-hook-crash-*, apart from anything a campaign finds.
-name=fuzz_fit_oracle_hook_check
-log=$OUT/results/$name.log
-rc=0
-run "$name" "$S" oracle-hook- || rc=$?
-(( rc != 0 )) || die "$name: the oracle did not fire on the swapped digest"
-grep -q '^fit_fuzz: oracle test hook: expected digest swapped' "$log" \
-  && grep -q '^UBOOT_FIT_ORACLE: verified!=booted' "$log" \
-  && ! grep -q '^fit_fuzz: signed seed check failed' "$log" \
-  || die "$name: exit $rc, but not at the oracle; full log kept locally in results/ (not printed under CI)"
-echo "oracle test hook: the oracle fires when the expected digest is swapped (exit $rc, as intended)"
+# The oracle test hooks must fire: each run aborts at the oracle, with the
+# marker, on the first signed seed. Artefacts (committed seeds, not findings)
+# are saved as results/oracle-hook-<img->crash-*, apart from campaign hits.
+check_oracle_hook() { # fuzz test, image name
+  local name=$1 img=$2 log=$OUT/results/$L$1.log rc=0
+  run "$name" "$S" "oracle-hook-$img-" || rc=$?
+  (( rc != 0 )) || die "$L$name: the oracle did not fire on the swapped $img digest"
+  grep -q "^fit_fuzz: oracle test hook: expected $img digest swapped" "$log" \
+    && grep -q "^fit_fuzz: oracle: $img digest mismatch" "$log" \
+    && grep -q '^UBOOT_FIT_ORACLE: verified!=booted' "$log" \
+    && ! grep -q '^fit_fuzz: signed seed check failed' "$log" \
+    || die "$L$name: exit $rc, but not at the oracle for $img; full log kept locally in results/ (not printed under CI)"
+}
+check_oracle_hook fuzz_fit_oracle_hook_check kernel
+check_oracle_hook fuzz_fit_oracle_hook_fdt_check fdt
+check_oracle_hook fuzz_fit_oracle_hook_ramdisk_check ramdisk
+echo "oracle test hooks: the oracle fires when any expected digest (kernel, fdt, ramdisk) is swapped"
 
 # The crypto-stub build (the one campaigns run): no crash on any seed, all accepted; the signed seed check passes
-# (stub digest: p2-signed.regions.sha256) and accepts a flipped signature byte; the oracle hook fires.
+# (stub digest: p2-signed.regions.sha256) and accepts a flipped signature byte; all three oracle hooks fire.
 B=$OUT/stub-sandbox L=stub-
 replay fuzz_fit_check_format "$R" ${#seeds[@]}
 replay fuzz_fit_check_format_accept "$R" ${#seeds[@]}
 replay fuzz_fit_config_verify_check "$S" ${#signed[@]}
 (( $(grep -c '^fit_fuzz: signature byte flipped: accepted' "$OUT/results/stub-fuzz_fit_config_verify_check.log" || true) >= ${#signed[@]} )) \
   || die "stub build: a flipped signature byte was rejected, so the RSA stub is not in effect"
-log=$OUT/results/$L$name.log rc=0
-run "$name" "$S" oracle-hook- || rc=$?
-(( rc != 0 )) && grep -q '^fit_fuzz: oracle test hook: expected digest swapped' "$log" \
-  && grep -q '^UBOOT_FIT_ORACLE: verified!=booted' "$log" && ! grep -q '^fit_fuzz: signed seed check failed' "$log" \
-  || die "$L$name: exit $rc, but the oracle did not fire; full log kept locally in results/ (not printed under CI)"
-echo "stub build: ${#seeds[@]} seed(s) replayed, no crash, all accepted; signed seed verifies, tampered copies rejected, flipped signature byte accepted; oracle test hook fires"
+check_oracle_hook fuzz_fit_oracle_hook_check kernel
+check_oracle_hook fuzz_fit_oracle_hook_fdt_check fdt
+check_oracle_hook fuzz_fit_oracle_hook_ramdisk_check ramdisk
+echo "stub build: ${#seeds[@]} seed(s) replayed, no crash, all accepted; signed seed verifies, tampered copies rejected, flipped signature byte accepted; oracle test hooks fire (kernel, fdt, ramdisk)"
 
 # confirm.sh on the real-crypto build: the signed seed verifies, minimal.itb
 # (no signature for the required key) is rejected.
@@ -290,7 +318,7 @@ OB=$OUT/v2021.01/sandbox
 PIN=$HERE/pins/v2021.01.txt
 if (( BUILD )); then bash "$HERE/build.sh" --version-file "$PIN" --out "$OUT/v2021.01"; fi
 check_toolchain "$OB" "$PIN" "rebuild it (drop --no-build)"
-cp "$HERE/replay/control-dev.dtb" "$HERE/replay/p2-signed.kernel.sha256" "$REG" "$OB/"
+cp "$HERE"/replay/{control-dev.dtb,p2-signed.{kernel,fdt,ramdisk}.sha256} "$REG" "$OB/"
 log=$OUT/results/cve-2021-27138-v2021.01.log
 rc=0
 ( cd "$OB" && ./u-boot -D -c "fuzz fuzz_fit_check_format cve-2021-27138.fit" ) > "$log" 2>&1 || rc=$?
