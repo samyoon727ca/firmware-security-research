@@ -16,6 +16,8 @@
 #   replay/p2-signed.fit             the signed FIT
 #   replay/control-dev.dtb           control DTB with the dev public key
 #   replay/p2-signed.kernel.sha256   SHA-256 (hex) of the signed kernel payload
+#   replay/p2-signed.fdt.sha256      SHA-256 (hex) of the signed fdt payload
+#   replay/p2-signed.ramdisk.sha256  SHA-256 (hex) of the signed ramdisk payload
 #   replay/p2-signed.regions.sha256  SHA-256 (hex) the signature covers, the
 #                                    only digest the crypto-stub build accepts
 # The private key never leaves keys/.
@@ -95,7 +97,7 @@ info=$(openssl pkeyutl -verifyrecover -certin -inkey "$KEYS/$KEY_NAME.crt" -in "
   || die "the signature does not open to a SHA-256 DigestInfo"
 regions=${BASH_REMATCH[1]}
 
-# The four files only work as a set, so stage them inside replay/ (the same
+# The six files only work as a set, so stage them inside replay/ (the same
 # filesystem) and rename them into place once all are written: a failed copy
 # leaves the committed set as it was. Then check the installed pair again.
 mkdir -p "$HERE/replay"
@@ -104,10 +106,14 @@ trap 'rm -rf "$W" "$N"' EXIT
 cp "$W/p2-signed.fit" "$N/p2-signed.fit"
 cp "$W/control.dtb" "$N/control-dev.dtb"
 sha256sum "$W/Image.gz" | awk '{print $1}' > "$N/p2-signed.kernel.sha256"
+sha256sum "$W/kernel.dtb" | awk '{print $1}' > "$N/p2-signed.fdt.sha256"
+sha256sum "$W/initramfs.cpio.gz" | awk '{print $1}' > "$N/p2-signed.ramdisk.sha256"
 echo "$regions" > "$N/p2-signed.regions.sha256"
-for f in p2-signed.fit control-dev.dtb p2-signed.kernel.sha256 p2-signed.regions.sha256; do
+for f in p2-signed.fit control-dev.dtb \
+         p2-signed.kernel.sha256 p2-signed.fdt.sha256 p2-signed.ramdisk.sha256 \
+         p2-signed.regions.sha256; do
   mv -f "$N/$f" "$HERE/replay/$f"
 done
 "$B/tools/fit_check_sign" -f "$HERE/replay/p2-signed.fit" -k "$HERE/replay/control-dev.dtb" >/dev/null \
   || die "fit_check_sign does not verify replay/p2-signed.fit against replay/control-dev.dtb"
-echo "wrote replay/p2-signed.fit, replay/control-dev.dtb, replay/p2-signed.{kernel,regions}.sha256"
+echo "wrote replay/p2-signed.fit, replay/control-dev.dtb, replay/p2-signed.{kernel,fdt,ramdisk,regions}.sha256"

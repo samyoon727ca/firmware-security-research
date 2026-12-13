@@ -23,9 +23,10 @@ Keep **out** of the upstream patch:
   bypass in U-Boot's verifier is a footgun and does not belong upstream. Upstream `test/fuzz/` runs
   against real RSA verification.
 - **P2-specific seeds and naming:** drop `seeds/cc.its`, `replay/p2-signed.fit`,
-  `replay/control-dev.dtb`, `replay/p2-signed.kernel.sha256`, `replay/p2-signed.regions.sha256`, and
-  all P2 / `fuzz/uboot-fit/` / SR-005.1 references in comments, error messages, and `#define`s (for
-  example `FIT_FUZZ_KERNEL_SHA256 "p2-signed.kernel.sha256"` and the `fuzz/uboot-fit/replay/` hint
+  `replay/control-dev.dtb`, `replay/p2-signed.{kernel,fdt,ramdisk}.sha256`,
+  `replay/p2-signed.regions.sha256`, and all P2 / `fuzz/uboot-fit/` / SR-005.1 references in
+  comments, error messages, and `#define`s (for example
+  `FIT_FUZZ_KERNEL_SHA256 "p2-signed.kernel.sha256"` and the `fuzz/uboot-fit/replay/` hint
   in `fit_fuzz.c`). Replace them with generic names and, if upstream wants a seed/key fixture, build
   it with U-Boot's own `mkimage` / `test/py` verified-boot conventions rather than committing
   external project fixtures.
@@ -41,15 +42,16 @@ reviewers see why it is there and how it avoids false positives:
 
 - **Why it exists:** ASan catches memory corruption in `fit_check_format()` and `fdt_*`, not
   signature-verification bypasses where `fit_config_verify()` succeeds on the default configuration
-  yet `bootm`'s `fit_image_load()` loads unsigned kernel bytes. Cite only already-public CVEs as
-  motivation — **CVE-2021-27097**, **CVE-2021-27138**, and **CVE-2026-46728** — never any
-  unreported local crash.
+  yet `bootm`'s `fit_image_load()` loads unsigned kernel, fdt, or ramdisk bytes. Cite only
+  already-public CVEs as motivation — **CVE-2021-27097**, **CVE-2021-27138**, and
+  **CVE-2026-46728** — never any unreported local crash.
 - **How it works:** only after `fit_check_format()` and `fit_config_verify()` both pass on the
   default configuration against a control DTB holding a `required = "conf"` test key, the target
-  calls `fit_image_load()` with the same arguments `boot_get_kernel()` uses (`IH_ARCH_DEFAULT`,
-  `IH_TYPE_KERNEL`, `FIT_LOAD_IGNORED`, `hdrs.verify = 1`), hashes the returned `os_data`/`os_len`
-  with SHA-256, and aborts (`os_abort()`) with `UBOOT_FIT_ORACLE: verified!=booted` if the digest
-  does not match the single test kernel signed by that test key.
+  calls `fit_image_load()` for the kernel, fdt, and ramdisk (`IH_ARCH_DEFAULT`,
+  `IH_TYPE_{KERNEL,FLATDT,RAMDISK}`, `FIT_LOAD_IGNORED`, `hdrs.verify = 1`, propagating the chosen
+  configuration name from the kernel lookup to fdt and ramdisk), hashes each returned payload with
+  SHA-256, and aborts (`os_abort()`) with `UBOOT_FIT_ORACLE: verified!=booted` if any digest does
+  not match the payload signed by that test key.
 - **Why verified-but-not-booted is not a bypass:** if `fit_image_load()` returns `< 0` (for
   instance, a tampered payload rejected by `fit_image_verify()` or wrong image type), `bootm` boots
   nothing, so the target counts it and returns `0` without aborting.
@@ -114,12 +116,12 @@ branch is open and onto `main` otherwise (see the
      ```
 
    - **Full verification + oracle check** (with `fit_config_verify()` and `fit_fuzz_oracle()`):
-     the two runtime fixtures are loaded at different points in `fuzz_fit_check_format()`
-     (`fit_fuzz.c:229-240`), unless wired into U-Boot's `test/py` vboot fixture generator:
-     1. **Expected kernel SHA-256 digest** (64-hex-character file of the single test kernel payload
-        signed by the test key): read immediately on the first call (`fit_fuzz_signed_digest()`,
-        triggered by libFuzzer's initial empty input), so a missing or malformed digest file aborts
-        on startup.
+     the runtime fixtures are loaded at different points in `fuzz_fit_check_format()`
+     (`fit_fuzz.c:300-311`), unless wired into U-Boot's `test/py` vboot fixture generator:
+     1. **Expected image SHA-256 digests** (64-hex-character files for the test kernel, fdt, and
+        ramdisk payloads signed by the test key): read immediately on the first call
+        (`fit_fuzz_signed_digests()`, triggered by libFuzzer's initial empty input), so any missing
+        or malformed digest file aborts on startup.
      2. **Test control DTB** (containing a `/signature` public key with `required = "conf"`): read
         lazily inside `fit_fuzz_config_verify()` (`fit_fuzz_control_fdt()`), **only after** an
         input passes both the size bounds (`fit_fuzz_load()`) and `fit_check_format()`. A corpus
